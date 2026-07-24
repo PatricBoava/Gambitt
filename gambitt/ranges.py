@@ -53,9 +53,18 @@ def _expand_dash(a, b):
 def _expand_token(tok):
     if "-" in tok:
         lo_s, _, hi_s = tok.partition("-")
-        return _expand_dash(lo_s.strip(), hi_s.strip())
+        lo_s = lo_s.strip()
+        hi_s = hi_s.strip()
+        if len(lo_s) < 2 or len(hi_s) < 2:
+            raise ValueError(f"token malformado em faixa: {tok!r}")
+        return _expand_dash(lo_s, hi_s)
     if tok.endswith("+"):
-        return _expand_plus(tok[:-1].strip())
+        base = tok[:-1].strip()
+        if len(base) < 2:
+            raise ValueError(f"token malformado com '+': {tok!r}")
+        return _expand_plus(base)
+    if len(tok) < 2:
+        raise ValueError(f"token malformado: {tok!r}")
     return [cards.hand_class_index(tok)]
 
 

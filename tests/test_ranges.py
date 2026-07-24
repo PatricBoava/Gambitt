@@ -47,7 +47,7 @@ def test_parse_empty_is_all_zeros():
 
 
 def test_parse_rejects_bad_input():
-    for bad in ["AKs:2.0", "AJs-A8o", "AJs-KTs", "ZZ"]:
+    for bad in ["AKs:2.0", "AJs-A8o", "AJs-KTs", "ZZ", "AKs-", "-AKs", "A+", "+", "-", "--", "22-", "A", ":0.5"]:
         with pytest.raises(ValueError):
             ranges.parse_range(bad)
 
@@ -63,6 +63,14 @@ def test_blockers_remove_combos():
     # segurando um ás, sobram 3 combos de AA
     ace = cards.parse_card("As")
     assert ranges.combo_count(w, dead=[ace]) == 3.0
+
+
+def test_blockers_remove_with_two_hero_cards():
+    # full range with two hero cards: 1326 - 101 = 1225
+    w = np.ones(169)
+    hero1 = cards.parse_card("As")
+    hero2 = cards.parse_card("Ks")
+    assert ranges.combo_count(w, dead=[hero1, hero2]) == 1225.0
 
 
 def test_to_combos_respects_weight():
