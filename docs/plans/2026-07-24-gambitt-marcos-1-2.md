@@ -12,7 +12,7 @@
 
 - **Nunca** adicionar captura de tela, hook de janela, OCR de mesa ou leitura do processo do cliente de poker. Restrição de arquitetura, não lacuna de escopo — ver §2 do spec.
 - Dependência de runtime: apenas `numpy`. Qualquer outra exige revisão do spec.
-- Identificadores e docstrings de API em inglês; comentários explicativos e mensagens de erro em PT-BR.
+- **Identificadores em inglês; docstrings, comentários e mensagens de erro em PT-BR**, com acentuação correta. Termos técnicos (nomes de conceito, siglas) permanecem em inglês dentro do texto PT-BR.
 - Rank interno: `0 = '2'` … `12 = 'A'`. Carta: `rank * 4 + suit`, suits `0=c 1=d 2=h 3=s`.
 - Índice de classe de mão: `i * 13 + j` com `i, j` em ordem **descendente** (`0 = A`, `12 = 2`); `i == j` par, `i < j` suited, `i > j` offsuit. 169 índices, 0..168.
 - Toda função que recebe range vazio levanta `ValueError`, nunca divide por zero.
