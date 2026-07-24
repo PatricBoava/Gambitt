@@ -1,7 +1,24 @@
 """Representação de cartas e das 169 classes canônicas de mão inicial."""
 
+import numbers
+
 RANKS = "23456789TJQKA"      # índice 0..12, 0 == '2'
 SUITS = "cdhs"               # índice 0..3
+
+
+def _check_class_index(idx):
+    """Valida um índice de classe de mão, aceitando int e inteiros numpy.
+
+    Retorna o índice como int puro, rejeitando floats e tipos não-integrais
+    com ValueError. Garante que operações downstream sempre produzem int,
+    nunca float ou escalares numpy.
+    """
+    if not isinstance(idx, numbers.Integral):
+        raise ValueError(f"índice de classe inválido: {idx!r}")
+    idx_int = int(idx)
+    if not 0 <= idx_int < 169:
+        raise ValueError(f"índice de classe inválido: {idx!r}")
+    return idx_int
 
 
 def parse_card(s):
@@ -59,8 +76,7 @@ def hand_class_index(notation):
 
 
 def hand_class_str(idx):
-    if not isinstance(idx, (int,)) or not 0 <= idx < 169:
-        raise ValueError(f"índice de classe inválido: {idx!r}")
+    idx = _check_class_index(idx)
     i, j = divmod(idx, 13)
     hi_r, lo_r = 12 - min(i, j), 12 - max(i, j)
     base = RANKS[hi_r] + RANKS[lo_r]
@@ -71,9 +87,8 @@ def hand_class_str(idx):
 
 def expand_class(idx):
     """Combos concretos da classe: 6 (par), 4 (suited) ou 12 (offsuit)."""
+    idx = _check_class_index(idx)
     i, j = divmod(idx, 13)
-    if not 0 <= idx < 169:
-        raise ValueError(f"índice de classe inválido: {idx!r}")
     hi_r, lo_r = 12 - min(i, j), 12 - max(i, j)
     out = []
     if i == j:

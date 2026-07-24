@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 from gambitt import cards
 
 
@@ -65,3 +66,69 @@ def test_combo_class_index_inverts_expand():
     for idx in range(169):
         for c1, c2 in cards.expand_class(idx):
             assert cards.combo_class_index(c1, c2) == idx
+
+
+# Testes de cobertura: validação de índice de classe (Fix Round 1)
+
+def test_expand_class_rejects_out_of_range():
+    """expand_class deve rejeitar índices fora do intervalo 0..168."""
+    with pytest.raises(ValueError):
+        cards.expand_class(-1)
+    with pytest.raises(ValueError):
+        cards.expand_class(169)
+
+
+def test_hand_class_str_rejects_out_of_range():
+    """hand_class_str deve rejeitar índices fora do intervalo 0..168."""
+    with pytest.raises(ValueError):
+        cards.hand_class_str(-1)
+    with pytest.raises(ValueError):
+        cards.hand_class_str(169)
+
+
+def test_expand_class_rejects_non_integral():
+    """expand_class deve rejeitar tipos não-integrais com ValueError."""
+    with pytest.raises(ValueError):
+        cards.expand_class("x")
+    with pytest.raises(ValueError):
+        cards.expand_class(1.5)
+
+
+def test_hand_class_str_rejects_non_integral():
+    """hand_class_str deve rejeitar tipos não-integrais com ValueError."""
+    with pytest.raises(ValueError):
+        cards.hand_class_str("x")
+    with pytest.raises(ValueError):
+        cards.hand_class_str(1.5)
+
+
+def test_expand_class_returns_plain_int_cards():
+    """expand_class deve retornar tuplas de int puros, nunca float ou numpy scalars."""
+    for idx in (0, 1, 84, 168):  # pares, suited, offsuit
+        for c1, c2 in cards.expand_class(idx):
+            assert isinstance(c1, int) and not isinstance(c1, bool)
+            assert isinstance(c2, int) and not isinstance(c2, bool)
+
+
+def test_expand_class_accepts_numpy_int64():
+    """expand_class deve aceitar np.int64 e comportar-se identicamente ao int puro."""
+    idx_plain = 5
+    idx_numpy = np.int64(5)
+    result_plain = cards.expand_class(idx_plain)
+    result_numpy = cards.expand_class(idx_numpy)
+    assert result_plain == result_numpy
+
+
+def test_hand_class_str_accepts_numpy_int64():
+    """hand_class_str deve aceitar np.int64 e comportar-se identicamente ao int puro."""
+    idx_plain = 5
+    idx_numpy = np.int64(5)
+    result_plain = cards.hand_class_str(idx_plain)
+    result_numpy = cards.hand_class_str(idx_numpy)
+    assert result_plain == result_numpy
+
+
+def test_combo_class_index_rejects_repeated_card():
+    """combo_class_index deve rejeitar uma carta repetida com ValueError."""
+    with pytest.raises(ValueError):
+        cards.combo_class_index(0, 0)
