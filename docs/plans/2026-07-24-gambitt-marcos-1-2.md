@@ -2184,7 +2184,9 @@ python3 -m gambitt.cli spot --sb 25 --bb 25 --hand 72o
 python3 -m gambitt.cli spot --sb 8 --bb 12 --hand K9s --payouts 0.65,0.35
 ```
 
-Confira que a decisão de cada um faz sentido: AJo dá shove a 10bb, 72o folda a 25bb, e o terceiro comando anuncia ICM ativo com bubble factor acima de 1.
+Confira que a decisão de cada um faz sentido: AJo dá shove a 10bb e 72o folda a 25bb.
+
+**Correção estabelecida durante a Task 9** — este passo dizia originalmente que o terceiro comando anunciaria "ICM ativo com bubble factor acima de 1". Isso é falso: em heads-up o bubble factor é **sempre exatamente 1**, para qualquer estrutura de prêmios, porque com dois jogadores `EV_0 = pay_1 + (s_0/S)·(pay_0 − pay_1)` é transformação afim positiva da fração de fichas e best responses são invariantes a afins positivas. O terceiro comando deve mostrar bubble factor 1.000 e explicar por que o ladder não altera a decisão. Pressão de ICM exige três ou mais jogadores.
 
 - [ ] **Step 7: Commit**
 
