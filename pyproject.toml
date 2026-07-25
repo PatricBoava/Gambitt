@@ -15,3 +15,4 @@ build-backend = "setuptools.build_meta"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["slow: testes de âncora que rodam amostragem pesada"]
