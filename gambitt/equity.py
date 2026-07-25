@@ -36,7 +36,10 @@ def _load():
             "Rode: python3 -m tools.build_equity_matrix"
         ) from exc
     if eq.shape != (169, 169) or tie.shape != (169, 169):
-        raise MissingEquityMatrix(f"matriz com shape inesperado: {eq.shape}")
+        raise MissingEquityMatrix(
+            f"matriz com shape inesperado: {eq.shape}. "
+            "Rode: python3 -m tools.build_equity_matrix"
+        )
     _eq, _tie = eq, tie
 
 
