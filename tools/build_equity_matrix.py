@@ -122,7 +122,22 @@ def build_matrix(samples_per_cell=40000, seed=20260724, progress=None):
 def main():
     ap = argparse.ArgumentParser(description="gera a matriz de equity preflop")
     ap.add_argument("--samples", type=int, default=40000,
-                    help="amostras por célula (default 40000, erro ~0.2pp)")
+                    help=(
+                        "amostras-alvo por célula (default 40000). O erro real "
+                        "depende de quantos pares de combos disjuntos o matchup "
+                        "tem — matchups com poucos pares (ex.: par contra par, "
+                        "36 pares) recebem mais amostras por par mas se "
+                        "beneficiam menos da estratificação entre naipes. No "
+                        "artefato gerado com este default, o desvio contra "
+                        "enumeração exata (tools/exact_equity.py) ficou entre "
+                        "~0.01pp e ~0.48pp nos cinco matchups de âncora "
+                        "conhecidos, com o pior caso em AA vs KK (36 pares); "
+                        "matchups com muitos pares (suited/offsuit) tendem a "
+                        "ficar bem abaixo disso. Ver o teste de âncora "
+                        "(tests/test_build_equity_matrix.py, marca slow, "
+                        "tolerância 0.4pp a samples=200000) e task-5-report.md "
+                        "para a tabela completa de desvios medidos."
+                    ))
     ap.add_argument("--seed", type=int, default=20260724)
     ap.add_argument("--out", type=Path, default=DATA / "preflop_equity.npz")
     a = ap.parse_args()
@@ -132,6 +147,14 @@ def main():
 
     eq, tie = build_matrix(a.samples, a.seed, progress=show)
     a.out.parent.mkdir(parents=True, exist_ok=True)
+    # A chave `samples` do .npz grava o valor SOLICITADO (a.samples), não o
+    # total realizado por célula. Dentro de cell_equity, per_pair = max(1,
+    # samples // len(pairs)) arredonda por par de combos e depois soma
+    # per_pair * len(pairs); esse total realizado varia célula a célula (mais
+    # pares "perdem" menos amostras ao arredondamento; poucos pares podem
+    # perder proporcionalmente mais) e não é o mesmo número em toda a matriz.
+    # Quem for calcular intervalo de confiança a partir deste escalar deve
+    # tratá-lo como uma meta por célula, não como a contagem exata.
     np.savez_compressed(a.out, equity=eq, tie=tie,
                         samples=a.samples, seed=a.seed)
     print(f"\ngravado em {a.out}")
