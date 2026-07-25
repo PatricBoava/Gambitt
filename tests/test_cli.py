@@ -75,3 +75,28 @@ def test_invalid_hand_reports_the_field(capsys):
 def test_invalid_stack_reports_the_field(capsys):
     assert run(["spot", "--sb", "0", "--bb", "10", "--hand", "AA"]) == 2
     assert "stack" in capsys.readouterr().err.lower()
+
+
+def test_nan_stack_reports_the_field(capsys):
+    """`argparse` com type=float aceita "nan" silenciosamente, e nan falha
+    toda comparação (sb_stack <= 0 dá False), então HuSpot.__post_init__
+    sozinho não barra isso — sem uma checagem explícita de finitude, este
+    input faz o ValueError de "nenhum jogador com fichas" (de dentro do
+    solver) subir como traceback para o operador."""
+    assert run(["spot", "--sb", "nan", "--bb", "10", "--hand", "AA"]) == 2
+    assert "--sb" in capsys.readouterr().err
+
+
+def test_infinite_stack_reports_the_field(capsys):
+    """inf passa incólume pelas checagens de HuSpot (inf > 0, inf > blind),
+    e o pior desfecho possível: sem a validação de finitude, o comando sai
+    0 e imprime "bubble factor nan"/"EV shove +nan" — um resultado de
+    aparência confiável construído sobre lixo, sem nenhum sinal de erro."""
+    assert run(["spot", "--sb", "inf", "--bb", "10", "--hand", "AA"]) == 2
+    assert "--sb" in capsys.readouterr().err
+
+
+def test_non_finite_payout_reports_the_field(capsys):
+    assert run(["spot", "--sb", "10", "--bb", "10", "--hand", "AA",
+                "--payouts", "nan,0.5"]) == 2
+    assert "payouts" in capsys.readouterr().err.lower()
