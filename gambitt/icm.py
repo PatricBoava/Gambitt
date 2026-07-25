@@ -6,7 +6,26 @@ exatamente os jogadores de mask ocupem as |mask| primeiras colocações.
 Custo O(2^n * n), imediato para até 9 jogadores.
 """
 
+import numbers
+
 WTA = [1.0]     # winner-take-all
+
+
+def _check_player_index(idx, n, label):
+    """Valida um índice de jogador (herói/vilão), aceitando int e inteiros
+    numpy. Rejeita índices negativos explicitamente: a indexação negativa do
+    Python devolveria o último jogador da lista em vez de sinalizar erro,
+    mascarando um índice inválido como um resultado numérico plausível.
+    """
+    if not isinstance(idx, numbers.Integral):
+        raise ValueError(f"índice de {label} inválido: {idx!r}")
+    idx_int = int(idx)
+    if not 0 <= idx_int < n:
+        raise ValueError(
+            f"índice de {label} inválido: {idx_int!r} "
+            f"(esperado 0 <= índice < {n})"
+        )
+    return idx_int
 
 
 def icm_ev(stacks, payouts):
@@ -65,6 +84,9 @@ def bubble_factor(stacks, payouts, hero, villain):
     quando o ladder de prêmios cobra um prêmio por sobreviver.
     """
     stacks = [float(s) for s in stacks]
+    n = len(stacks)
+    hero = _check_player_index(hero, n, "herói")
+    villain = _check_player_index(villain, n, "vilão")
     if hero == villain:
         raise ValueError("herói e vilão precisam ser jogadores distintos")
     amount = min(stacks[hero], stacks[villain])
@@ -84,5 +106,9 @@ def bubble_factor(stacks, payouts, hero, villain):
     risk = now - icm_ev(lose, payouts)[hero]
 
     if gain <= 0:
-        raise ValueError("ganho não-positivo no confronto: entrada incoerente")
+        raise ValueError(
+            "estrutura de prêmios torna o EV$ do herói independente do "
+            "tamanho do stack neste confronto (gain == 0): bubble factor "
+            "indefinido, não é um erro na entrada"
+        )
     return risk / gain
