@@ -5,6 +5,9 @@ description = "Treinador e solver de decisão para Sit & Go"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
 
+[project.scripts]
+gambitt = "gambitt.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
 
