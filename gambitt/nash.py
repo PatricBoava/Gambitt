@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import equity, icm
+from . import cards, equity, icm, ranges
 
 
 @dataclass
@@ -104,3 +104,74 @@ def call_ev(spot, shove_range):
     win = eq - tie / 2.0
     lose = 1.0 - eq - tie / 2.0
     return win * ev_win + tie * ev_tie + lose * ev_lose
+
+
+_COMBO_COUNTS = np.array([len(cards.expand_class(i)) for i in range(169)], dtype=float)
+
+
+def range_percent(weights):
+    """Fração dos 1326 combos coberta pelo range."""
+    w = np.asarray(weights, dtype=float)
+    return float((w * _COMBO_COUNTS).sum() / ranges.TOTAL_COMBOS)
+
+
+@dataclass
+class Solution:
+    shove: np.ndarray
+    call: np.ndarray
+    iterations: int
+    converged: bool
+    exploitability: float
+
+
+def _best_response_shove(spot, call_range):
+    return (shove_ev(spot, call_range) > fold_ev(spot)).astype(float)
+
+
+def _best_response_call(spot, shove_range):
+    return (call_ev(spot, shove_range) > bb_fold_ev(spot)).astype(float)
+
+
+def _exploitability(spot, shove, call):
+    """Ganho médio, em EV$ por combo, de desviar para a melhor resposta."""
+    w = _COMBO_COUNTS / ranges.TOTAL_COMBOS
+
+    s_ev, f_ev = shove_ev(spot, call), fold_ev(spot)
+    cur_sb = shove * s_ev + (1.0 - shove) * f_ev
+    best_sb = np.maximum(s_ev, f_ev)
+
+    c_ev, bf_ev = call_ev(spot, shove), bb_fold_ev(spot)
+    cur_bb = call * c_ev + (1.0 - call) * bf_ev
+    best_bb = np.maximum(c_ev, bf_ev)
+
+    return float(((best_sb - cur_sb) * w).sum() + ((best_bb - cur_bb) * w).sum())
+
+
+def solve_pushfold_hu(spot, iterations=3000, tol=1e-4, check_every=100):
+    """Equilíbrio push/fold heads-up por fictitious play.
+
+    Para quando a exploitability cai abaixo de tol. Medir a variação da
+    estratégia não serviria: o passo é 1/(t+1) e encolhe sozinho, esteja a
+    estratégia perto do equilíbrio ou não.
+    """
+    shove = np.full(169, 0.5)
+    call = np.full(169, 0.5)
+    converged = False
+    used = iterations
+    for t in range(1, iterations + 1):
+        br_s = _best_response_shove(spot, call)
+        br_c = _best_response_call(spot, shove)
+        step = 1.0 / (t + 1.0)
+        shove += (br_s - shove) * step
+        call += (br_c - call) * step
+        if t % check_every == 0 and _exploitability(spot, shove, call) < tol:
+            converged = True
+            used = t
+            break
+    return Solution(
+        shove=shove,
+        call=call,
+        iterations=used,
+        converged=converged,
+        exploitability=_exploitability(spot, shove, call),
+    )

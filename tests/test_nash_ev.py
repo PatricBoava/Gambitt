@@ -46,16 +46,32 @@ def test_short_stack_shoves_wider_than_deep_stack():
     assert short[marginal] > deep[marginal]
 
 
-def test_icm_ladder_lowers_shove_ev_versus_chip_ev():
-    """Mesmo spot, payouts com ladder: arriscar passa a custar mais."""
+def test_shove_decision_survives_a_payout_ladder_only_ev_magnitude_shrinks():
+    """ICM heads-up (2 jogadores) não muda a decisão, só a escala do EV$.
+
+    Com 2 jogadores só há 2 colocações, então o EV$ de qualquer stack final
+    é `pay[1] + frac0*(pay[0]-pay[1])` — transformação afim POSITIVA da
+    fração de fichas do herói. Comparar shove_ev com fold_ev sob o MESMO
+    payout é, portanto, invariante ao formato do prêmio: o sinal da margem
+    (shove bate fold, ou não) é sempre o mesmo entre chip-EV e qualquer
+    ladder de 2 prêmios com pay[0] > pay[1]. O que muda é só a magnitude em
+    dólar, escalada exatamente por (pay[0]-pay[1]) — aqui 0.30 (=0.65-0.35)
+    contra 1.0 do winner-take-all. Ler essa magnitude menor como "pressão de
+    ICM" seria um erro: é reescala, não mudança de decisão (heads-up não tem
+    pressão de ICM real — ela exige 3+ jogadores, ver
+    test_payout_structure_does_not_change_the_heads_up_equilibrium em
+    test_nash_solve.py).
+    """
     call = ranges.parse_range("22+, A2s+, ATo+")
-    chip = nash.shove_ev(spot(10, 10, icm.WTA), call)
-    ladder = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35])
-    lad = nash.shove_ev(ladder, call)
+    chip_spot = spot(10, 10, icm.WTA)
+    ladder_spot = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35])
     marginal = cards.hand_class_index("K9o")
-    edge_chip = chip[marginal] - nash.fold_ev(spot(10, 10, icm.WTA))
-    edge_lad = lad[marginal] - nash.fold_ev(ladder)
-    assert edge_lad < edge_chip
+
+    edge_chip = nash.shove_ev(chip_spot, call)[marginal] - nash.fold_ev(chip_spot)
+    edge_lad = nash.shove_ev(ladder_spot, call)[marginal] - nash.fold_ev(ladder_spot)
+
+    assert edge_chip > 0 and edge_lad > 0          # a decisão (shove) não muda
+    assert edge_lad == pytest.approx(0.30 * edge_chip, rel=1e-6)  # só a escala
 
 
 def test_rejects_empty_call_range_when_needed():
