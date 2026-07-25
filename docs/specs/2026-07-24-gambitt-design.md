@@ -101,9 +101,21 @@ Força de mão. `eval7` devolve um inteiro comparável (maior é melhor) codific
 Interface: `hand_vs_hand`, `hand_vs_range`, `range_vs_range`.
 
 ### `icm.py`
-Malmuth-Harville exato por programação dinâmica sobre subconjuntos — `O(2^n · n²)`, trivial para até 9 jogadores. Daqui sai o **bubble factor**: a razão entre o que o herói perde em dólares ao quebrar e o que ganha ao dobrar. É esse número que governa Sit & Go, e é por causa dele que um call positivo em fichas pode ser negativo em dinheiro.
+Malmuth-Harville exato por programação dinâmica sobre subconjuntos — `O(2^n · n²)`, trivial para até 9 jogadores. Daqui sai o **bubble factor**: a razão entre o que o herói perde em dólares ao quebrar e o que ganha ao dobrar. É esse número que governa Sit & Go **com três ou mais jogadores**, e é por causa dele que um call positivo em fichas pode ser negativo em dinheiro.
 
-Suporte a estrutura de payout configurável, com um caso especial que importa: **Spin & Go de multiplicador baixo é winner-take-all**, e sob WTA o bubble factor é exatamente 1 — ICM fica inerte e chip EV é a métrica correta. Multiplicadores altos pagam 2º e 3º e reativam ICM. O app deve exibir explicitamente qual regime está em vigor, porque a intuição do operador precisa acompanhar.
+Suporte a estrutura de payout configurável, com dois casos em que ICM fica **inerte** — ambos importam para o operador e ambos devem ser exibidos explicitamente, porque a intuição precisa acompanhar:
+
+1. **Winner-take-all**, qualquer número de jogadores. Só a primeira posição paga, o EV\$ é `stack/total`, e o bubble factor é exatamente 1. Spin & Go de multiplicador baixo cai aqui; os multiplicadores altos pagam 2º e 3º e reativam ICM.
+
+2. **Heads-up, qualquer estrutura de payout.** Este é menos óbvio e foi estabelecido durante a implementação, contra o que uma versão anterior deste spec afirmava. Com dois jogadores existem apenas duas posições de chegada, então `P(vitória)` é linear em fichas e
+
+   ```
+   EV_0 = pay_1 + (s_0 / S) · (pay_0 − pay_1)
+   ```
+
+   é uma transformação **afim positiva** da fração de fichas. Best responses são invariantes a transformações afins positivas, logo o equilíbrio é idêntico ao de chip EV e o bubble factor é 1 para todo ladder de dois prêmios. Verificado numericamente: os ranges de equilíbrio a 10bb sob WTA e sob 65/35 diferem em exatamente 0.0.
+
+   A consequência prática é forte e vale ser dita ao operador: **na fase heads-up de qualquer Sit & Go, joga-se chip EV puro** — a estrutura de prêmios não muda uma única decisão. Pressão de ICM exige três ou mais jogadores, onde a probabilidade de chegada deixa de ser linear em fichas.
 
 Interface: `icm_ev(stacks, payouts)`, `bubble_factor(stacks, payouts, hero, villain)`, `risk_premium`.
 
@@ -169,7 +181,7 @@ O risco dominante do projeto não é o crash — é o **número silenciosamente 
 | `ranges.py` | Contagem de combos com e sem bloqueadores; `top_percent` monotônico |
 | `postflop.py` | Estreitamento nunca aumenta o range; equity dentro de `[0,1]` |
 
-Propriedades gerais verificadas: `equity(A,B) + equity(B,A) + empate = 1`; ICM monotônico em stack; bubble factor igual a 1 sob winner-take-all.
+Propriedades gerais verificadas: `equity(A,B) + equity(B,A) + empate = 1`; ICM monotônico em stack; bubble factor igual a 1 sob winner-take-all **e em todo confronto heads-up** (ver §5, `icm.py`); soma dos EV\$ fechando o prize pool exato mesmo com jogadores eliminados.
 
 Framework: pytest. Lógica pura testável sem servidor; servidor testável sem browser.
 
