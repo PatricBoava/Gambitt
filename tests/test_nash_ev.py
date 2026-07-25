@@ -62,3 +62,35 @@ def test_rejects_empty_call_range_when_needed():
     s = spot()
     ev = nash.shove_ev(s, np.zeros(169))
     assert np.isfinite(ev).all()      # range vazio significa fold sempre, não erro
+
+
+def test_call_ev_rejects_empty_shove_range():
+    """Diferente de shove_ev com call_range vazio: aqui não há multiplicador
+    p_call=0 blindando eq/tie. Um range de shove vazio significa que a
+    decisão de pagar nunca surge — deve levantar erro, não devolver um
+    "pagar é sempre desastre" plausível porém falso."""
+    s = spot()
+    with pytest.raises(ValueError):
+        nash.call_ev(s, np.zeros(169))
+
+
+def test_showdown_weights_pins_villain_broadcast_orientation():
+    """Teste-pino: existe especificamente para pegar uma transposição de eixo
+    em _showdown_weights (peso aplicado ao eixo do vilão, não ao do herói).
+    Ranges amplos não distinguem as duas orientações porque toda linha e toda
+    coluna têm peso; um range concentrado numa única classe (22) as separa."""
+    call = ranges.parse_range("22")
+    p_call, eq, tie = nash._showdown_weights(call)
+    aa = cards.hand_class_index("AA")
+    o32 = cards.hand_class_index("32o")
+    pp22 = cards.hand_class_index("22")
+
+    # AA esmaga 22 — sob a transposição, avail[AA, :] seria escalado por
+    # weights[AA] == 0, zerando n_called[AA] e derrubando eq[AA] para 0.
+    assert eq[aa] == pytest.approx(equity.hand_vs_hand("AA", "22"), abs=0.02)
+    assert eq[o32] < 0.5             # 32o está atrás de um par
+
+    # Bloqueador: com 22 na mão do herói sobra só 1 combo de 22 pro vilão
+    # (em vez de 6), então p_call[22] < p_call[AA]. Isso pina a correção de
+    # bloqueador junto com a orientação.
+    assert p_call[pp22] < p_call[aa]

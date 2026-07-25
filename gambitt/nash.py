@@ -81,9 +81,20 @@ def shove_ev(spot, call_range):
 
 def call_ev(spot, shove_range):
     """EV$ do BB ao pagar o shove, com cada uma das 169 classes."""
+    shove_range = np.asarray(shove_range, dtype=float)
+    if not np.any(shove_range):
+        # Vilão nunca dá shove: a decisão de pagar não existe (não é "sempre
+        # perde tudo"). Diferente de shove_ev com call_range vazio — lá o
+        # fallback eq=0/tie=0 é inofensivo porque é multiplicado por
+        # p_call=0; aqui eq/tie alimentam win/lose direto, sem esse freio,
+        # e devolveriam silenciosamente "pagar é sempre desastre".
+        raise ValueError(
+            "range de shove vazio: a decisão de pagar não existe quando o "
+            "vilão nunca dá shove"
+        )
     # _showdown_weights devolve, para cada classe do herói, a equity contra o
     # range recebido — aqui o herói é o BB e o range é o que deu shove.
-    _, eq, tie = _showdown_weights(np.asarray(shove_range, dtype=float))
+    _, eq, tie = _showdown_weights(shove_range)
     eff = spot.effective
 
     ev_win = _bb_ev(spot, spot.sb_stack - eff, spot.bb_stack + eff)
