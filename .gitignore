@@ -7,3 +7,6 @@ venv/
 # cache e dado pessoal do operador vivem em ~/.gambitt/, nunca no repo
 .gambitt/
 *.db
+
+# workspace de coordenação de agentes, nunca versionado
+.superpowers/
