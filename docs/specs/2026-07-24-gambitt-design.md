@@ -98,7 +98,7 @@ Força de mão. `eval7` devolve um inteiro comparável (maior é melhor) codific
 - Mão×range: média ponderada pelos combos, com bloqueadores removidos.
 - Com board: **enumeração exata** dos runouts restantes (990 combinações no flop, 44 no turn). Postflop não usa Monte Carlo — é barato o suficiente para ser exato.
 
-Interface: `hand_vs_hand`, `hand_vs_range`, `range_vs_range`.
+Interface entregue: `matrix`, `tie_matrix`, `hand_vs_hand`, `hand_vs_range`, `class_ordering`, `availability_matrix`, `MissingEquityMatrix`. O `range_vs_range` previsto aqui não foi entregue nos marcos 1–2 — nada no motor heads-up precisa dele, e a leitura postflop que o justificaria vive no marco 3.
 
 ### `icm.py`
 Malmuth-Harville exato por programação dinâmica sobre subconjuntos — `O(2^n · n²)`, trivial para até 9 jogadores. Daqui sai o **bubble factor**: a razão entre o que o herói perde em dólares ao quebrar e o que ganha ao dobrar. É esse número que governa Sit & Go **com três ou mais jogadores**, e é por causa dele que um call positivo em fichas pode ser negativo em dinheiro.
@@ -117,12 +117,16 @@ Suporte a estrutura de payout configurável, com dois casos em que ICM fica **in
 
    A consequência prática é forte e vale ser dita ao operador: **na fase heads-up de qualquer Sit & Go, joga-se chip EV puro** — a estrutura de prêmios não muda uma única decisão. Pressão de ICM exige três ou mais jogadores, onde a probabilidade de chegada deixa de ser linear em fichas.
 
-Interface: `icm_ev(stacks, payouts)`, `bubble_factor(stacks, payouts, hero, villain)`, `risk_premium`.
+Interface entregue: `icm_ev(stacks, payouts)`, `bubble_factor(stacks, payouts, hero, villain)`, `WTA`. O `risk_premium` previsto aqui não foi entregue: em heads-up ele é identicamente zero (ver acima), então só passa a ter conteúdo com três ou mais jogadores.
 
 ### `nash.py`
 Equilíbrio push/fold por fictitious play, com payoff medido em **EV\$ via `icm.py`**, não em fichas. Cada iteração é uma multiplicação de matriz contra a tabela de equity, então converge em segundos. Estratégia por posição sobre as 169 classes.
 
-Interface: `solve_pushfold(stacks, payouts, positions, blinds) -> {posição: {shove, call}}`.
+Interface entregue: `HuSpot(sb_stack, bb_stack, payouts, sb_blind, bb_blind)`, `shove_ev`, `call_ev`, `fold_ev`, `bb_fold_ev`, `range_percent`, `Solution`, `solve_pushfold_hu(spot, iterations, tol, check_every) -> Solution`.
+
+A assinatura genérica `solve_pushfold(stacks, payouts, positions, blinds)` prevista aqui foi substituída pela forma heads-up explícita. O motivo é de escopo, não de gosto: push/fold com três jogadores exige equity de pote 3-way, que a matriz 169×169 não fornece, então uma assinatura n-jogadores prometeria uma generalidade que o motor não tem. O 3-handed ganha plano próprio e provavelmente um tipo de spot próprio ao lado deste.
+
+O critério de parada é **exploitability**, não a variação da estratégia: o passo de fictitious play é `1/(t+1)` e encolhe sozinho, esteja a estratégia perto do equilíbrio ou não. `Solution.converged` reporta o caso em que o teto de iterações é atingido — nunca silenciado.
 
 ### `preflop.py`
 Árvore de stack médio sobre **sizings discretizados** — open 2–2.5bb, 3bet 3x, 4bet shove. Resolver a árvore com sizings contínuos seria um solver completo; a discretização é a mesma prática das ferramentas de estudo estabelecidas, e a saída declara explicitamente qual árvore foi resolvida em vez de sugerir precisão inexistente.
