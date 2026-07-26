@@ -197,6 +197,65 @@ def test_blockers_are_respected():
     assert ev[cards.hand_class_index("KK")] < 5.0
 
 
+def test_dead_cards_change_the_deck_they_are_removed_from():
+    """Retirando um naipe inteiro, a vantagem do suited DOBRA.
+
+    Sobram 39 cartas em três naipes, então a densidade do naipe do herói sobe
+    de 11/50 para 11/37 e os flushes completam bem mais. É o efeito mais
+    limpo disponível para provar que `dead` de fato sai do baralho: um teste
+    que só olhasse a faixa do resultado passaria com `dead` ignorado.
+
+    Nenhuma classe morre com um naipe fora — cada mão suited ainda tem três
+    naipes disponíveis.
+    """
+    commits = [10.0, 10.0]
+    vals = chip_values(commits, 0)
+    vilao = ranges.parse_range("22+")
+    paus = [r * 4 + 0 for r in range(13)]
+    s, o = cards.hand_class_index("T9s"), cards.hand_class_index("T9o")
+
+    cheio, _ = equity3.expected_value_all_classes(
+        hero_seat=0, villain_ranges={1: vilao}, commits=commits,
+        values_by_code=vals, samples=25000, rng=rng(5))
+    sem_paus, _ = equity3.expected_value_all_classes(
+        hero_seat=0, villain_ranges={1: vilao}, commits=commits,
+        values_by_code=vals, samples=25000, rng=rng(5), dead=paus)
+
+    assert (sem_paus[s] - sem_paus[o]) > 1.7 * (cheio[s] - cheio[o])
+
+
+def test_impossible_classes_fail_loudly_instead_of_hanging():
+    """Três ases mortos deixam a classe AA sem combo viável. A rejeição
+    descartaria 100% das tentativas daquela classe e o laço giraria para
+    sempre — sem exceção, sem nan, só um processo pendurado.
+
+    Falhar alto é deliberado: nan escaparia de toda comparação e uma melhor
+    resposta viraria em silêncio "sempre foldar".
+    """
+    commits = [10.0, 10.0]
+    vals = chip_values(commits, 0)
+    tres_ases = [12 * 4 + 3, 12 * 4 + 2, 12 * 4 + 1]
+    with pytest.raises(ValueError, match="sem combo viável"):
+        equity3.expected_value_all_classes(
+            hero_seat=0, villain_ranges={1: ranges.parse_range("22+")},
+            commits=commits, values_by_code=vals, samples=100,
+            rng=rng(1), dead=tres_ases)
+
+
+def test_jointly_infeasible_ranges_fail_loudly():
+    """Inviabilidade CONJUNTA: dois vilões travados em AA mais o herói em AA
+    precisaria de seis ases. Cada peça é viável isolada, então só a rejeição
+    revela — e sem guarda de progresso o laço não terminaria."""
+    commits = [10.0, 10.0, 10.0]
+    vals = chip_values(commits, 0)
+    aa = np.zeros(169)
+    aa[cards.hand_class_index("AA")] = 1.0
+    with pytest.raises(ValueError, match="sem progresso"):
+        equity3.expected_value_all_classes(
+            hero_seat=0, villain_ranges={1: aa, 2: aa}, commits=commits,
+            values_by_code=vals, samples=200, rng=rng(1))
+
+
 def test_rejects_invalid_input():
     r = ranges.parse_range("22+")
     v2 = chip_values([10.0, 10.0], 0)

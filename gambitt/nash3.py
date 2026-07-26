@@ -73,7 +73,7 @@ def _uncontested(spot, commits, winner, hero_seat):
     ranks[winner] = 0
     payoffs = sidepot.distribute(commits, ranks)
     stacks = spot3.stacks_after(spot, commits, payoffs)
-    return icm.icm_ev(stacks, spot.payouts)[hero_seat]
+    return icm.icm_ev(stacks, spot.payouts, tiebreak=spot.stacks)[hero_seat]
 
 
 def _outcome_values(spot, commits, seat_a, seat_b, hero_seat):
@@ -82,7 +82,8 @@ def _outcome_values(spot, commits, seat_a, seat_b, hero_seat):
         ranks = [None, None, None]
         ranks[seat_a], ranks[seat_b] = ra, rb
         payoffs = sidepot.distribute(commits, ranks)
-        return icm.icm_ev(spot3.stacks_after(spot, commits, payoffs), spot.payouts)[hero_seat]
+        return icm.icm_ev(spot3.stacks_after(spot, commits, payoffs),
+                          spot.payouts, tiebreak=spot.stacks)[hero_seat]
     return val(1, 0), val(1, 1), val(0, 1)
 
 
@@ -117,7 +118,14 @@ def _two_way_ev(spot, commits, hero_seat, villain_seat, villain_range):
     Fica idêntico em forma a `nash.shove_ev`; muda só o assento cujo EV$ se lê
     e o fato de os stacks passarem por `sidepot`, que trata o pote lateral.
     """
-    _, eq, tie = nash._showdown_weights(np.asarray(villain_range, dtype=float))
+    villain_range = np.asarray(villain_range, dtype=float)
+    if not np.any(villain_range):
+        # Mesmo cuidado que `nash.call_ev` documenta: sem o freio de um p_call
+        # multiplicando, eq=0/tie=0 devolveria em silêncio "o herói sempre
+        # perde" — um showdown que não pode acontecer não é uma derrota.
+        raise ValueError(
+            "range de vilão vazio: não existe showdown para avaliar neste nó")
+    _, eq, tie = nash._showdown_weights(villain_range)
     v_win, v_tie, v_lose = _outcome_values(spot, commits, hero_seat, villain_seat, hero_seat)
     return (eq - tie / 2.0) * v_win + tie * v_tie + (1.0 - eq - tie / 2.0) * v_lose
 
@@ -144,6 +152,10 @@ def _refresh(spot, st, samples, rng):
     out, worst = {}, 0.0
 
     def duplo(key, hero, villain, commits, villain_range):
+        if not np.any(villain_range):
+            # Nó inalcançável: entra multiplicado por p_call = 0 em todo uso.
+            out[key] = np.zeros(169)
+            return
         out[key] = _two_way_ev(spot, commits, hero, villain, villain_range)
 
     def triplo(key, hero, villains, commits):
@@ -207,10 +219,16 @@ def _action_values(spot, st, ev):
 
     # --- SB: pagar o shove do BTN x foldar --------------------------------
     sb_call_ev = (1 - p_bb2) * ev["sb_call_x_btn"] + p_bb2 * ev["sb_call_x_two"]
-    # Se o SB folda, o BB ainda decide; o SB vira espectador.
+    # Se o SB folda, o BB ainda decide; o SB vira espectador. A frequência de
+    # call do BB é agregada sobre a mão do BTN (é ele quem o BB enfrenta),
+    # ponderada por COMBOS — a média simples sobre as 169 classes trataria um
+    # par de bolso (6 combos) como uma mão offsuit (12) e não é a marginal certa.
+    peso_btn = np.asarray(st.btn_shove, dtype=float) * _COMBOS
+    total_btn = float(peso_btn.sum())
+    f_bb1 = float((peso_btn * p_bb1).sum() / total_btn) if total_btn > 0 else float(p_bb1.mean())
     sb_fold_ev = (
-        float(np.mean(1 - p_bb1)) * _uncontested(spot, c["btn_only"], BTN, SB)
-        + float(np.mean(p_bb1)) * _spectator_value(
+        (1 - f_bb1) * _uncontested(spot, c["btn_only"], BTN, SB)
+        + f_bb1 * _spectator_value(
             spot, c["btn_bb"], BTN, BB, st.btn_shove, st.bb_call_vs_one, SB)
     )
 
@@ -219,6 +237,13 @@ def _action_values(spot, st, ev):
     # Se o BB folda, BTN e SB ainda vão ao showdown entre si.
     bb2_fold_ev = _spectator_value(
         spot, c["btn_sb"], BTN, SB, st.btn_shove, st.sb_call, BB)
+    if not (np.any(st.btn_shove) and np.any(st.sb_call)):
+        # Nó inalcançável (alguém nunca chega até aqui). O zero que `_refresh`
+        # deixa está FORA da faixa possível de EV$, e este é o único nó cujo
+        # valor entra sem ser multiplicado por uma probabilidade — usado como
+        # está, inflaria a exploitability desta decisão em vez de neutralizá-la.
+        # Igualar agir a passar zera o ganho, que é o certo: não há decisão.
+        bb2_call_ev = np.full(169, bb2_fold_ev)
 
     # --- BB: pagar o shove do BTN com o SB fora x foldar ------------------
     bb1_call_ev = ev["bb_x_btn"]
@@ -268,14 +293,22 @@ def _exploitability(values, st):
 
 
 def solve_pushfold_3(spot, iterations=1000, tol=1e-4, samples=5000,
-                     refresh_every=50, rng=None):
-    """Resolve o spot 3-handed. A equity é reestimada a cada `refresh_every`
-    iterações — recalcular a cada uma custaria minutos por spot sem ganho, já
-    que os ranges evoluem devagar."""
+                     check_every=50, rng=None):
+    """Resolve o spot 3-handed.
+
+    `check_every` é a cadência do teste de exploitability, o mesmo papel que
+    tem em `nash.solve_pushfold_hu`. A REESTIMATIVA da equity segue cronograma
+    próprio, geométrico (t = 1, 2, 4, 8, ...), porque o passo do fictitious
+    play é 1/(t+1): a estratégia se move muito no começo e quase nada no fim,
+    então reestimar em cadência fixa gastaria o mesmo nos dois regimes.
+
+    O parâmetro se chamava `refresh_every` e não controlava reestimativa
+    nenhuma — 64 iterações davam 7 refreshes tanto com 1 quanto com 1000.
+    """
     if iterations < 1:
         raise ValueError(f"iterations precisa ser positivo: {iterations}")
-    if refresh_every < 1:
-        raise ValueError(f"refresh_every precisa ser positivo: {refresh_every}")
+    if check_every < 1:
+        raise ValueError(f"check_every precisa ser positivo: {check_every}")
     if rng is None:
         rng = np.random.default_rng(20260725)
 
@@ -295,7 +328,7 @@ def solve_pushfold_3(spot, iterations=1000, tol=1e-4, samples=5000,
         for name, target in _best_responses(_action_values(spot, st, ev)).items():
             cur = getattr(st, name)
             setattr(st, name, cur + (target - cur) * step)
-        if t % refresh_every == 0 or (t & (t - 1)) == 0:
+        if t % check_every == 0 or (t & (t - 1)) == 0:
             if _exploitability(_action_values(spot, st, ev), st) < tol:
                 used = t
                 break

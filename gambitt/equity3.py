@@ -95,7 +95,40 @@ def expected_value_all_classes(hero_seat, villain_ranges, commits, values_by_cod
 
     pools = [_combo_pool(villain_ranges[s]) for s in seats[1:]]
     dead = np.array(sorted(set(dead)), dtype=np.int64)
+    _check_feasible(pools, dead)
     return _sample_all_classes(pools, values_by_code, k, int(samples), rng, dead)
+
+
+def _check_feasible(villain_pools, dead):
+    """Recusa cedo o que a amostragem por rejeição nunca conseguiria preencher.
+
+    Com cartas mortas, uma classe pode ficar sem nenhum combo viável — três
+    ases no board deixam a classe AA impossível. A rejeição então descarta
+    100% das tentativas daquela classe e o laço gira para sempre: nem exceção,
+    nem nan, só um processo pendurado.
+
+    Falha alto em vez de devolver nan para as classes impossíveis. nan
+    escaparia de toda comparação (`nan > x` é False), então uma melhor
+    resposta viraria em silêncio "sempre foldar" — o número plausível e errado
+    que este projeto existe para não produzir. Quem quiser resultado parcial
+    filtra as classes antes de chamar.
+    """
+    if not dead.size:
+        return
+    mortas = set(int(c) for c in dead)
+    impossiveis = [i for i, combos in enumerate(_class_combo_pool())
+                   if not any(int(a) not in mortas and int(b) not in mortas
+                              for a, b in combos)]
+    if impossiveis:
+        nomes = ", ".join(cards.hand_class_str(i) for i in impossiveis[:6])
+        raise ValueError(
+            f"{len(impossiveis)} classes ficam sem combo viável com as cartas "
+            f"mortas informadas ({nomes}{'...' if len(impossiveis) > 6 else ''}): "
+            "a amostragem por rejeição nunca as preencheria")
+    for j, (arr, _) in enumerate(villain_pools):
+        if not np.any(~np.isin(arr, dead).any(axis=1)):
+            raise ValueError(
+                f"o range do vilão {j} fica sem combo viável com as cartas mortas")
 
 
 def _pattern_codes(evals, k):
@@ -158,7 +191,9 @@ def _sample_all_classes(villain_pools, values_by_code, k, samples, rng, dead):
     # (11). Começa no analítico e se auto-ajusta ao medido.
     fator = 2.1 if k <= 2 else 3.1
 
+    vazias = 0
     while falta.any():
+        antes = int(tidos.sum())
         pendentes = np.nonzero(falta)[0]
         por_classe = (falta[pendentes] * fator).astype(np.int64) + 32
         # fatia em lotes para o pico de memória não crescer com `samples`
@@ -196,6 +231,16 @@ def _sample_all_classes(villain_pools, values_by_code, k, samples, rng, dead):
         fator = min(8.0, max(1.5, float(por_classe.sum()) / max(1, int(tidos.sum())) * 1.1)) \
             if tidos.sum() else fator
         falta = np.maximum(0, samples - tidos)
+        # Rede final: `_check_feasible` pega a inviabilidade por classe, mas a
+        # inviabilidade CONJUNTA (dois vilões travados em AA mais um herói em
+        # AA precisaria de seis ases) só aparece na rejeição. Sem esta guarda o
+        # laço giraria para sempre em vez de acusar.
+        vazias = vazias + 1 if int(tidos.sum()) == antes else 0
+        if vazias >= 3:
+            raise ValueError(
+                "amostragem sem progresso: as classes pendentes "
+                f"({int((falta > 0).sum())} delas) não têm combinação viável "
+                "com os ranges e cartas mortas informados")
 
     media = soma / tidos
     var = np.maximum(0.0, (soma_q - soma * media) / np.maximum(1, tidos - 1))

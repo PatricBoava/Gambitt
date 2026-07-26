@@ -213,16 +213,60 @@ def _bubble_lines3(spot, seat):
     return "   ·   ".join(partes)
 
 
+def _is_chip_ev3(payouts):
+    """Verdadeiro quando o EV\\$ de um spot 3-handed é afim em fichas.
+
+    Acontece sempre que os prêmios APÓS o primeiro são iguais: aí
+    EV = p1 + P(1º)·(p0 − p1) e, sob Malmuth-Harville, P(1º) é a fração de
+    fichas. Best response é invariante a afim positiva, então o ladder não muda
+    decisão — bubble factor exatamente 1. Winner-take-all é só o caso
+    particular em que esses prêmios valem zero; tratar apenas ele deixava
+    `0.5,0.25,0.25` rotulado como "ICM ativo" ao lado de um bubble factor 1.000
+    impresso na mesma linha.
+    """
+    resto = payouts[1:]
+    return not resto or all(p == resto[0] for p in resto)
+
+
+def _is_degenerate3(payouts):
+    """Prêmios todos iguais: o EV\\$ não depende do resultado da mão, então toda
+    estratégia é igualmente ótima e não existe equilíbrio determinado."""
+    return len(payouts) > 1 and all(p == payouts[0] for p in payouts)
+
+
+def _render_degenerate3(spot, seat, hand):
+    """Curto-circuita antes do solver, como o caminho heads-up faz.
+
+    Com EV\\$ constante as melhores respostas passam a ser decididas por ruído
+    de ponto flutuante, e o solver produziria uma tabela de "Equilíbrio"
+    completa, plausível e sem conteúdo — chegando a recomendar foldar AA.
+    """
+    idx = cards.hand_class_index(hand)
+    return "\n".join([
+        f"3-HANDED  BTN {spot.btn_stack:g}bb  ·  SB {spot.sb_stack:g}bb  "
+        f"·  BB {spot.bb_stack:g}bb",
+        "Regime: prêmios empatados — o EV$ não depende do resultado da mão.",
+        "  Toda estratégia é igualmente ótima: não há equilíbrio determinado "
+        "para reportar, e nenhuma ação vale mais que outra.",
+        "",
+        f"Assento: {_SEAT_NAME[seat]}   ·   Mão: {cards.hand_class_str(idx)}   "
+        f"▸  indiferente",
+    ])
+
+
 def render_spot3(spot, seat, hand, sol):
     """Bloco de saída do spot 3-handed."""
+    chip_ev = _is_chip_ev3(spot.payouts)
     wta = len(spot.payouts) == 1 or all(p == 0 for p in spot.payouts[1:])
     lines = [f"3-HANDED  BTN {spot.btn_stack:g}bb  ·  SB {spot.sb_stack:g}bb  "
              f"·  BB {spot.bb_stack:g}bb"]
 
-    if wta:
-        lines.append("Regime: chip EV (winner-take-all — só o 1º lugar paga)")
-        lines.append("  Sem prêmio de sobrevivência, o EV$ é linear em fichas e o "
-                     "bubble factor é 1 mesmo com três jogadores.")
+    if chip_ev:
+        motivo = ("winner-take-all — só o 1º lugar paga" if wta
+                  else "2º e 3º pagam igual — só chegar em 1º muda o EV$")
+        lines.append(f"Regime: chip EV ({motivo})")
+        lines.append("  Sem diferença entre as colocações abaixo da primeira, o EV$ é "
+                     "afim em fichas e o bubble factor é 1 mesmo com três jogadores.")
     else:
         lines.append(f"Regime: ICM ativo   ·   bubble factor {_bubble_lines3(spot, seat)}")
         lines.append("  Com três jogadores a chegada deixa de ser linear em fichas: "
@@ -288,6 +332,13 @@ def _run_spot3(a):
     except ValueError as exc:
         print(f"erro em --hand: {exc}", file=sys.stderr)
         return 2
+
+    if _is_degenerate3(spot.payouts):
+        # Estrutura válida, mas sem equilíbrio para resolver. Não roda o
+        # solver: ele devolveria ruído de ponto flutuante formatado como
+        # resultado. Mesma política do caminho heads-up.
+        print(_render_degenerate3(spot, _SEATS[a.seat], a.hand))
+        return 0
 
     try:
         sol = nash3.solve_pushfold_3(spot, iterations=a.iterations, samples=a.samples)

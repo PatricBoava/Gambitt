@@ -98,6 +98,18 @@ def test_order_code_rejects_malformed_input():
         sidepot.decode_order(27, 3)            # código == k**k, fora de faixa
     with pytest.raises(ValueError):
         sidepot.decode_order(-1, 3)
+    with pytest.raises(ValueError):
+        # 1.5 satisfaz `0 <= o < k`; sem checagem de tipo o int() truncava para
+        # 1 em silêncio e devolvia código válido para um padrão inexistente
+        sidepot.order_code((1.5, 0, 0), 3)
+
+
+def test_accepts_numpy_integer_seats():
+    """`icm` e `equity3` já aceitam escalar numpy; assentos circulam entre os
+    três módulos e uma convenção divergente aqui viraria erro espúrio."""
+    import numpy as np
+    assert sidepot.layers([10.0, 10.0, 10.0], folded=[np.int64(1)]) == [(30.0, (0, 2))]
+    assert sidepot.order_code((np.int64(0), np.int64(1)), 2) == 2
 
 
 def test_order_code_round_trips():

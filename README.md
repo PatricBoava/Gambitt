@@ -72,24 +72,28 @@ Regime: ICM ativo   ·   bubble factor vs BTN 1.563   ·   vs SB 1.098
   Com três jogadores a chegada deixa de ser linear em fichas: arriscar custa mais do que dobrar rende.
 
 Equilíbrio:
-  BTN shove                 39.1%
-  SB call vs BTN            11.2%
-  SB shove (BTN foldou)     58.0%
-  BB call vs 1 all-in        8.2%
-  BB call vs 2 all-ins       6.3%
-  BB call vs shove do SB    36.2%
+  BTN shove                 40.3%
+  SB call vs BTN            10.8%
+  SB shove (BTN foldou)     57.3%
+  BB call vs 1 all-in        8.1%
+  BB call vs 2 all-ins      10.2%
+  BB call vs shove do SB    35.9%
 
 Assento: BB   ·   Mão: 55
   BTN deu shove, SB foldou   ▸  FOLD   (freq. 0%)
-  BTN e SB all-in            ▸  FOLD   (freq. 0%)
+  BTN e SB all-in            ▸  CALL   (freq. 56%)
   BTN foldou, SB deu shove   ▸  CALL   (freq. 100%)
 
-  Erro de amostragem estimado: ±0.0022 (aumente --samples para reduzir)
-  Exploitability: 0.00021 em 400 iterações — abaixo do erro de amostragem, indistinguível de zero
+  Erro de amostragem estimado: ±0.0015 (aumente --samples para reduzir)
+  Exploitability: 0.00010 em 950 iterações
 ```
 
-Os dois bubble factors explicam sozinhos por que a mesma mão folda contra um
-adversário e paga contra o outro: o BTN cobre o herói (1.563), o SB não (1.098).
+Duas leituras não-óbvias saem daqui. Os bubble factors explicam por que a mesma
+mão folda contra um adversário e paga contra o outro: o BTN cobre o herói
+(1.563), o SB não (1.098). E o BB paga **mais largo** contra dois all-ins
+(10,2%) do que contra um (8,1%) — o inverso da heurística usual, porque o BTN o
+cobre nos dois casos (mesmo risco) mas as 8bb do SB curto quase dobram o pote
+disputado. A inversão some quando o terceiro não é curto.
 
 `--seat` escolhe o assento do herói (`btn`, `sb` ou `bb`) e a saída lista **todas**
 as decisões que aquele assento enfrenta — o SB decide duas vezes e o BB três, porque
@@ -133,8 +137,14 @@ seja o ladder de prêmios. Pressão de ICM de verdade (que aperta ranges) exige 
 mais jogadores restantes.
 
 O motor 3-handed mostra o outro lado do mesmo fato. Com 10bb em cada assento e
-prêmios 50/30/20, o range de shove do BTN cai de 33,7% (chip EV) para 23,7%, e o call
-do BB contra dois all-ins despenca a 1,9% — a assinatura de que sobreviver passou a
-valer dinheiro. E a fronteira entre os dois regimes é fina: no ramo em que o BTN
-folda, restam dois jogadores **na mão** mas ainda três **no torneio**, e o ICM
+prêmios 50/30/20, o range de shove do BTN cai de 33,8% (chip EV) para 23,0%, e o call
+do BB contra dois all-ins despenca de 14,6% para 1,7% — a assinatura de que sobreviver
+passou a valer dinheiro. E a fronteira entre os dois regimes é fina: no ramo em que o
+BTN folda, restam dois jogadores **na mão** mas ainda três **no torneio**, e o ICM
 continua mordendo. É por isso que `nash.HuSpot` tem `other_stacks`.
+
+Um detalhe de regra que muda número: quando dois jogadores zeram na mesma mão — o que
+acontece em todo all-in 3-way em que o maior stack vence — a colocação melhor vai a
+quem **começou a mão** com mais fichas (PokerStars, TDA). Dividir 2º e 3º igualmente
+só é correto se eles empataram. Com BTN 20 / SB 8 / BB 15 a diferença move o call do
+BB contra dois all-ins de 6,1% para 10,4%.

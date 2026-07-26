@@ -72,8 +72,53 @@ def test_rejects_invalid_input():
         icm.icm_ev([-100, 1000], [50, 30])
 
 
+def test_simultaneous_bust_ranks_by_the_stack_that_started_the_hand():
+    """Regra de torneio (PokerStars, TDA): entre eliminados na MESMA mão, quem
+    começou com mais fichas termina em colocação melhor.
+
+    Sem isso, um all-in 3-way em que o maior stack vence dividia 2º e 3º
+    igualmente — errado em todo spot de stacks desiguais, que é justamente
+    onde o motor 3-handed opera. Medido: move `bb_call_vs_two` em 20/8/15 de
+    6.1% para 10.4%, 70% em termos relativos.
+    """
+    ev = icm.icm_ev([43, 0, 0], [0.5, 0.3, 0.2], tiebreak=[20, 8, 15])
+    assert abs(sum(ev) - 1.0) < 1e-12
+    assert abs(ev[2] - 0.3) < 1e-12, "BB começou com 15: leva o 2º lugar"
+    assert abs(ev[1] - 0.2) < 1e-12, "SB começou com 8: leva o 3º"
+    # e a ordem inversa inverte os prêmios — não é um rótulo decorativo
+    outro = icm.icm_ev([43, 0, 0], [0.5, 0.3, 0.2], tiebreak=[20, 15, 8])
+    assert abs(outro[1] - 0.3) < 1e-12 and abs(outro[2] - 0.2) < 1e-12
+
+
+def test_simultaneous_bust_with_equal_stacks_still_splits():
+    """Empate genuíno divide as colocações — aí a divisão igual é o resultado
+    certo, não um default por falta de dado."""
+    ev = icm.icm_ev([30, 0, 0], [0.5, 0.3, 0.2], tiebreak=[10, 10, 10])
+    assert abs(ev[1] - 0.25) < 1e-12 and abs(ev[2] - 0.25) < 1e-12
+
+
+def test_tiebreak_groups_partial_ties():
+    """Três eliminados, dois deles empatados: o maior leva a melhor colocação e
+    os dois empatados dividem as duas restantes."""
+    ev = icm.icm_ev([9000, 0, 0, 0], [50, 30, 15, 5], tiebreak=[100, 40, 20, 20])
+    assert abs(sum(ev) - 100.0) < 1e-9
+    assert abs(ev[1] - 30.0) < 1e-9              # maior dos eliminados: 2º
+    assert abs(ev[2] - 10.0) < 1e-9              # (15 + 5) / 2
+    assert abs(ev[3] - 10.0) < 1e-9
+
+
+def test_tiebreak_length_is_validated():
+    with pytest.raises(ValueError):
+        icm.icm_ev([43, 0, 0], [0.5, 0.3, 0.2], tiebreak=[20, 8])
+
+
 def test_multiple_busted_players_split_remaining_prizes_equally():
-    """Dois jogadores eliminados dividem igualmente a cauda dos prêmios."""
+    """Dois jogadores eliminados dividem igualmente a cauda dos prêmios.
+
+    Comportamento sem `tiebreak`: sem os stacks pré-mão não há como ordenar,
+    e dividir é o único resultado defensável. Quem sabe a ordem passa
+    `tiebreak` — ver o teste acima.
+    """
     ev = icm.icm_ev([5000, 3000, 0, 0], [50, 30, 15, 5])
     assert abs(sum(ev) - 100.0) < 1e-9
     assert abs(ev[2] - ev[3]) < 1e-9

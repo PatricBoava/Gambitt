@@ -72,6 +72,27 @@ def test_dollar_value_matches_a_hand_computed_pattern():
         assert abs(vals[code] - esperado[seat]) < 1e-12, seat
 
 
+def test_simultaneous_bust_ranks_by_the_starting_stack():
+    """Num all-in 3-way o vencedor leva tudo e DOIS jogadores zeram na mesma
+    mão. A regra de torneio dá a colocação melhor a quem começou com mais
+    fichas; dividir 2º e 3º igualmente é correto só quando eles empataram.
+
+    Todo teste de solver deste projeto usava stacks iguais, e stacks iguais
+    anulam exatamente esta grandeza — foi por isso que o defeito sobreviveu a
+    206 testes verdes.
+    """
+    s = spot(20.0, 8.0, 15.0)
+    commits = spot3.commits_for(s, [spot3.BTN], [spot3.SB, spot3.BB])
+    seats = (spot3.BTN, spot3.SB, spot3.BB)
+    vals = {seat: spot3.dollar_values_by_code(s, seat, commits, seats) for seat in seats}
+    code = sidepot.order_code((0, 2, 1), 3)      # BTN vence, BB 2º, SB 3º
+    assert abs(vals[spot3.BTN][code] - 0.5) < 1e-12
+    assert abs(vals[spot3.BB][code] - 0.3) < 1e-12, "BB começou com 15: 2º lugar"
+    assert abs(vals[spot3.SB][code] - 0.2) < 1e-12, "SB começou com 8: 3º lugar"
+    # a divisão igual (0.25/0.25) que o comportamento anterior produzia
+    assert abs(vals[spot3.SB][code] - 0.25) > 0.04
+
+
 def test_dollar_values_conserve_the_prize_pool_in_every_pattern():
     """Cada padrão de ranking vira um vetor de stacks finais; a soma dos EV$ dos
     três jogadores tem de fechar o prize pool em todos eles."""

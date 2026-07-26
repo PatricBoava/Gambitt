@@ -131,6 +131,46 @@ def test_winner_take_all_conserves_chips_in_every_branch(stacks):
         assert abs(got - esperado) < 1e-12, (stacks, got, esperado)
 
 
+def test_showdown_split_is_a_distribution_and_tracks_strength():
+    """`showdown_split` não tinha teste direto: remover a ponderação por
+    `p_call` por classe passava por toda a suíte.
+
+    Ela agrega os desfechos de um showdown para quem NÃO está na mão, então o
+    contrato é: soma 1, e a probabilidade de vitória segue a força relativa
+    dos dois ranges.
+    """
+    aa, lixo = only("AA"), only("72o")
+    for a, b in ((aa, lixo), (lixo, aa), (aa, aa)):
+        v, e, p = subgame.showdown_split(a, b)
+        assert abs(v + e + p - 1.0) < 1e-12
+        assert min(v, e, p) >= 0.0
+    assert subgame.showdown_split(aa, lixo)[0] > 0.8
+    assert subgame.showdown_split(lixo, aa)[0] < 0.2
+    # AA x AA empata quase sempre — o termo do meio é quem carrega a massa
+    assert subgame.showdown_split(aa, aa)[1] > 0.9
+    # showdown impossível não vira derrota silenciosa
+    assert subgame.showdown_split(aa, np.zeros(169)) == (0.0, 0.0, 0.0)
+
+
+def test_showdown_split_weights_by_blocker_corrected_frequency():
+    """O peso conjunto usa `p_call` POR CLASSE, não a frequência do range.
+
+    Com A tendo só AA e B um range que contém AA, a frequência incondicional
+    superestima os confrontos em que os dois querem os mesmos ases.
+    """
+    aa = only("AA")
+    largo = ranges.parse_range("22+, A2s+, ATo+")
+    p_call, _, _ = nash._showdown_weights(largo)
+    i = cards.hand_class_index("AA")
+    combos = np.array([len(cards.expand_class(j)) for j in range(169)], dtype=float)
+    f_incondicional = float((largo * combos).sum() / 1326)
+    assert abs(p_call[i] - f_incondicional) > 1e-3, "os dois números têm de diferir"
+    # o split usa o primeiro; com range de A degenerado o resultado é o de AA
+    v, e, p = subgame.showdown_split(aa, largo)
+    _, eq, tie = nash._showdown_weights(largo)
+    assert abs(v - (eq[i] - tie[i] / 2)) < 1e-12
+
+
 def test_rejects_invalid_seat():
     s = spot()
     r = ranges.parse_range("22+")

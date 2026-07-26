@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from gambitt import cards, icm, nash, nash3, ranges, spot3
+from gambitt import cards, icm, nash, nash3, ranges, sidepot, spot3
 
 
 def make(btn=10.0, sb=10.0, bb=10.0, payouts=None):
@@ -18,6 +18,19 @@ def solve(spot, **kw):
 def sol():
     """Um solve compartilhado: cada um custa dezenas de segundos."""
     return solve(make())
+
+
+@pytest.fixture(scope="module")
+def sol_desigual():
+    """Solve com STACKS DESIGUAIS.
+
+    Stacks iguais anulam identicamente duas grandezas que este módulo existe
+    para modelar: a diferença de colocação entre dois eliminados na mesma mão,
+    e a assimetria de desfecho para quem assiste o showdown alheio. Um suite
+    inteiro em 10/10/10 aceita, sem uma única falha, uma inversão de sinal em
+    quem ganha o pote.
+    """
+    return solve(make(20.0, 8.0, 15.0))
 
 
 # ------------------------------------------------------------ estrutura da árvore
@@ -78,6 +91,30 @@ def test_folding_is_never_terminal_where_the_hand_continues():
     assert abs(a["bb_call_vs_two"][1] - b["bb_call_vs_two"][1]) > 1e-6
 
 
+def test_spectator_value_tracks_who_is_likely_to_win():
+    """Orientação do valor de espectador, com STACKS DESIGUAIS.
+
+    Com stacks iguais os desfechos "a vence" e "b vence" valem exatamente o
+    mesmo para quem assiste, por simetria — então inverter os dois é invisível.
+    O fixture 10/10/10 anulava a própria grandeza que o teste precisa medir, e
+    uma inversão de sinal em quem ganha o pote passava por 206 testes verdes.
+    """
+    s = make(btn=20.0, sb=8.0, bb=15.0)
+    commits = spot3.commits_for(s, [spot3.BTN], [spot3.SB])
+    forte = np.zeros(169); forte[cards.hand_class_index("AA")] = 1.0
+    fraco = np.zeros(169); fraco[cards.hand_class_index("72o")] = 1.0
+
+    v_a, _, v_b = nash3._outcome_values(s, commits, spot3.BTN, spot3.SB, spot3.BB)
+    assert abs(v_a - v_b) > 0.01, "com stacks desiguais o BB não é indiferente"
+
+    perto_de_a = nash3._spectator_value(s, commits, spot3.BTN, spot3.SB,
+                                        forte, fraco, spot3.BB)
+    perto_de_b = nash3._spectator_value(s, commits, spot3.BTN, spot3.SB,
+                                        fraco, forte, spot3.BB)
+    assert abs(perto_de_a - v_a) < abs(perto_de_a - v_b)
+    assert abs(perto_de_b - v_b) < abs(perto_de_b - v_a)
+
+
 def test_exact_two_way_matches_the_sampled_engine():
     """Os nós 2-way saem da matriz exata, não do Monte Carlo. Os dois caminhos
     têm de concordar dentro do erro de amostragem — é o que autoriza trocar um
@@ -121,6 +158,35 @@ def test_two_way_keeps_the_tie_term():
     assert abs(esperado - (eq[i] * v_win + (1 - eq[i]) * v_lose)) > 0.01
 
 
+def test_subgame_decisions_equal_the_heads_up_engine_exactly():
+    """O sub-jogo depois do fold do BTN É o motor heads-up com três vivos no
+    ICM. Como esses nós agora saem da matriz exata, a igualdade vale à precisão
+    de máquina — não "dentro da tolerância".
+
+    Isto substitui, no gate rápido, o que só o gate lento cobria: trocar
+    `sb_shove_called` por `bb_x_sb` (ler o EV\\$ do vilão) levava `sb_shove` de
+    60% a 77% e passava batido nos 15 testes rápidos.
+    """
+    s = make(btn=20.0, sb=8.0, bb=15.0)
+    r = ranges.parse_range("22+, A2s+, ATo+")
+    st = nash3.Strategy3(sb_shove=r, bb_call_vs_sb=r, btn_shove=r, sb_call=r,
+                         bb_call_vs_one=r, bb_call_vs_two=r)
+    c = nash3._commits(s)
+    ev = {k: np.zeros(169) for k in
+          ("btn_x_two", "sb_call_x_two", "bb_x_two",
+           "btn_x_sb", "btn_x_bb", "sb_call_x_btn", "bb_x_btn")}
+    ev["sb_shove_called"] = nash3._two_way_ev(s, c["sb_bb"], spot3.SB, spot3.BB, r)
+    ev["bb_x_sb"] = nash3._two_way_ev(s, c["sb_bb"], spot3.BB, spot3.SB, r)
+    v = nash3._action_values(s, st, ev)
+
+    hu = nash.HuSpot(sb_stack=8.0, bb_stack=15.0, payouts=[0.5, 0.3, 0.2],
+                     other_stacks=[20.0])
+    assert np.allclose(v["sb_shove"][0], nash.shove_ev(hu, r), atol=1e-14)
+    assert abs(v["sb_shove"][1] - nash.fold_ev(hu)) < 1e-14
+    assert np.allclose(v["bb_call_vs_sb"][0], nash.call_ev(hu, r), atol=1e-14)
+    assert abs(v["bb_call_vs_sb"][1] - nash.bb_fold_ev(hu)) < 1e-14
+
+
 # ------------------------------------------------------------------- o solver
 
 def test_solution_has_six_valid_strategies(sol):
@@ -142,8 +208,78 @@ def test_worst_hand_never_calls_a_three_way_pot(sol):
     assert sol.strategy.bb_call_vs_two[cards.hand_class_index("32o")] < 0.1
 
 
+def test_uneven_stacks_solve_coherently(sol_desigual):
+    """O solver inteiro sobre stacks desiguais — a configuração para a qual o
+    módulo existe, e que nenhum teste de nível de solver exercitava."""
+    st = sol_desigual.strategy
+    aa, lixo = cards.hand_class_index("AA"), cards.hand_class_index("32o")
+    for name in ("btn_shove", "sb_call", "bb_call_vs_one",
+                 "bb_call_vs_two", "sb_shove", "bb_call_vs_sb"):
+        v = getattr(st, name)
+        assert v[aa] > 0.9, f"{name}: AA tem de agir"
+        assert (v >= 0).all() and (v <= 1).all()
+    assert st.bb_call_vs_two[lixo] < 0.1
+
+
+def test_a_short_all_in_widens_the_overcall_instead_of_tightening_it():
+    """Com BTN 20 / SB 8 / BB 15 o BB paga MAIS largo contra dois all-ins que
+    contra um — o inverso da heurística usual, e correto.
+
+    O BTN cobre o BB nos dois casos, então o BB arrisca os mesmos 14bb; mas
+    com o SB curto dentro, o pote que ele disputa vai de 20,5 para 38 fichas
+    (principal de 24 + lateral de 14). As 8bb do SB são dinheiro morto obtido
+    de graça. A heurística "bater duas mãos exige range mais apertado" só vale
+    quando o terceiro não é curto — verificado varrendo stacks: a inversão
+    aparece em 20/8/15 e 20/4/15 e some em 20/12/15, 20/15/8 e 15/15/15.
+    """
+    s = make(20.0, 8.0, 15.0)
+    r = ranges.parse_range("22+, A2s+, ATo+")
+    c = nash3._commits(s)
+    i = cards.hand_class_index("88")
+
+    ev2, _ = spot3.node_ev(s, spot3.BB, {spot3.BTN: r, spot3.SB: r}, c["all"],
+                           20000, np.random.default_rng(3))
+    fold2 = nash3._spectator_value(s, c["btn_sb"], spot3.BTN, spot3.SB, r, r, spot3.BB)
+    ev1 = nash3._two_way_ev(s, c["btn_bb"], spot3.BB, spot3.BTN, r)
+    fold1 = nash3._uncontested(s, c["btn_only"], spot3.BTN, spot3.BB)
+
+    assert ev2[i] - fold2 > 0, "88 paga contra dois"
+    assert ev1[i] - fold1 < 0, "88 folda contra um"
+
+    # A razão é o que o BB GANHA vencendo, já que arrisca os mesmos 15bb nos
+    # dois casos (o BTN o cobre sempre): 23bb contra 15,5bb.
+    def ganho(commits, folded=()):
+        disputado = sum(pot for pot, el in sidepot.layers(commits, folded=folded)
+                        if spot3.BB in el)
+        return disputado - commits[spot3.BB]
+
+    assert c["all"][spot3.BB] == c["btn_bb"][spot3.BB], "risco idêntico nos dois nós"
+    assert ganho(c["all"]) > 1.4 * ganho(c["btn_bb"], folded=[spot3.SB])
+
+
+def test_the_short_stack_calls_wider_than_the_covered_stack(sol_desigual):
+    """Com BTN 20 / SB 8 / BB 15, o SB é o curto: pagar arrisca 8bb e não a
+    colocação inteira, enquanto o BB arrisca ser coberto. Bubble factor menor
+    para o curto, range de call mais largo.
+
+    A propriedade não existe com stacks iguais — é literalmente indefinida ali.
+    """
+    s = make(20.0, 8.0, 15.0)
+    bf_sb = icm.bubble_factor(s.stacks, s.payouts, spot3.SB, spot3.BTN)
+    bf_bb = icm.bubble_factor(s.stacks, s.payouts, spot3.BB, spot3.BTN)
+    assert bf_sb < bf_bb, "o curto arrisca menos ao pagar o cobridor"
+    st = sol_desigual.strategy
+    assert nash.range_percent(st.sb_call) > nash.range_percent(st.bb_call_vs_one)
+
+
 def test_calling_range_is_tighter_against_two_all_ins_than_one(sol):
-    """Entrar num pote 3-way exige bater duas mãos, não uma."""
+    """Entrar num pote 3-way exige bater duas mãos, não uma.
+
+    Vale com stacks COMPARÁVEIS, que é o caso deste fixture. Não é lei geral:
+    quando o terceiro está all-in por bem menos, o dinheiro morto dele quase
+    dobra o pote sem aumentar o risco e o overcall fica mais largo — ver
+    `test_a_short_all_in_widens_the_overcall_instead_of_tightening_it`.
+    """
     assert nash.range_percent(sol.strategy.bb_call_vs_two) < nash.range_percent(
         sol.strategy.bb_call_vs_one)
 
@@ -191,7 +327,7 @@ def test_degenerates_to_the_validated_heads_up_engine(payouts):
 
 def test_reports_non_convergence_instead_of_hiding_it():
     sol = nash3.solve_pushfold_3(make(), iterations=2, samples=400, tol=1e-12,
-                                 refresh_every=1, rng=np.random.default_rng(4))
+                                 check_every=1, rng=np.random.default_rng(4))
     assert sol.converged is False
     assert sol.iterations == 2
 
@@ -214,4 +350,4 @@ def test_rejects_invalid_budgets():
     with pytest.raises(ValueError):
         nash3.solve_pushfold_3(make(), iterations=0)
     with pytest.raises(ValueError):
-        nash3.solve_pushfold_3(make(), refresh_every=0)
+        nash3.solve_pushfold_3(make(), check_every=0)

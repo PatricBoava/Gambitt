@@ -7,10 +7,15 @@ representar é que o EV depende do ranking COMPLETO das mãos — o segundo
 colocado leva o pote lateral quando o vencedor está all-in por menos.
 """
 
+import numbers
+
 
 def _check_seats(n, seats, label):
     for s in seats:
-        if not isinstance(s, int) or isinstance(s, bool):
+        # numbers.Integral aceita escalar numpy, como icm._check_player_index
+        # e equity3._check_seat — os três precisam concordar, porque assentos
+        # circulam entre eles.
+        if isinstance(s, bool) or not isinstance(s, numbers.Integral):
             raise ValueError(f"{label} inválido (esperado int): {s!r}")
         if not 0 <= s < n:
             raise ValueError(f"{label} fora de faixa: {s} (esperado 0 <= assento < {n})")
@@ -88,9 +93,15 @@ def order_code(order, k):
         raise ValueError(f"order tem {len(order)} entradas, esperado k={k}")
     code = 0
     for j, o in enumerate(order):
+        # Checar a faixa ANTES de converter deixava `1.5` passar como 1: o
+        # float satisfaz `0 <= o < k` e o `int()` truncava em silêncio, dando
+        # um código válido para um padrão que não existe.
+        if isinstance(o, bool) or not isinstance(o, numbers.Integral):
+            raise ValueError(f"posição inválida em order (esperado int): {o!r}")
+        o = int(o)
         if not 0 <= o < k:
             raise ValueError(f"posição inválida em order: {o} (esperado 0 <= o < {k})")
-        code += int(o) * (k ** j)
+        code += o * (k ** j)
     return code
 
 

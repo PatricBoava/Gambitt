@@ -119,7 +119,14 @@ def dollar_values_by_code(spot, hero_seat, commits, seats):
             ranks[seat] = k - 1 - order[pos]      # order 0 (melhor) -> rank alto
         payoffs = sidepot.distribute(commits, ranks)
         stacks = stacks_after(spot, commits, payoffs)
-        vals[sidepot.order_code(order, k)] = icm.icm_ev(stacks, spot.payouts)[hero_seat]
+        # `tiebreak` = stacks pré-mão. Num all-in 3-way o vencedor leva tudo e
+        # DOIS jogadores zeram na mesma mão; a regra de torneio dá a colocação
+        # melhor a quem começou com mais fichas. Sem isso as duas colocações
+        # seriam divididas igualmente, o que só é correto quando os eliminados
+        # tinham stacks iguais — e é justamente o caso que não interessa aqui,
+        # já que este módulo existe para stacks desiguais.
+        vals[sidepot.order_code(order, k)] = icm.icm_ev(
+            stacks, spot.payouts, tiebreak=spot.stacks)[hero_seat]
     return vals
 
 

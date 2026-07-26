@@ -176,6 +176,24 @@ tratada como condicionalmente independente dada a mão do herói. Cada uma vem c
 por bloqueador contra o herói, mas o bloqueio entre os dois vilões é ignorado — efeito
 de segunda ordem, e o que os solvers de push/fold fazem.
 
+**Regra de eliminação simultânea, ausente do spec.** Num all-in 3-way o vencedor leva
+tudo e DOIS jogadores zeram na mesma mão. A regra praticada (PokerStars, TDA) dá a
+colocação melhor a quem **começou a mão** com mais fichas; dividir 2º e 3º igualmente
+só é correto quando eles empataram. `icm_ev` ganhou o parâmetro `tiebreak` para isso.
+Vale 0,05 do prize pool por jogador em 20/8/15, e move o call do BB contra dois
+all-ins de 6,1% para 10,4%.
+
+**Nota de cobertura, aprendida de um review adversarial.** Stacks iguais anulam
+identicamente duas grandezas centrais deste módulo — a diferença de colocação entre
+dois eliminados simultâneos, e a assimetria de desfecho para quem assiste o showdown
+alheio. Um suite inteiro em 10/10/10 aceitava, sem uma única falha entre 206 testes,
+tanto a divisão igual errada quanto uma inversão de sinal em quem ganha o pote.
+**Todo teste de nível de solver precisa de pelo menos uma configuração desigual.**
+
+**§9 — a CLI exibe o erro de amostragem sempre**, não só quando a margem é da ordem
+dele. Deliberado: a margem varia por mão e a linha é uma só; omitir o número em alguns
+spots faria o leitor supor precisão onde não há.
+
 ## 13. Marcos
 
 1. **`sidepot.py`** — divisão de pote com stacks desiguais. Pura, sem dependências, testável exaustivamente.

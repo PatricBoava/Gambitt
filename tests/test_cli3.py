@@ -48,6 +48,36 @@ def test_winner_take_all_is_still_chip_ev(capsys):
     assert "chip ev" in out
 
 
+def test_equal_second_and_third_prizes_are_chip_ev_not_icm(capsys):
+    """Com 2º e 3º pagando igual, EV = p1 + P(1º)·(p0−p1) é afim em fichas e o
+    bubble factor é exatamente 1.
+
+    Antes a CLI rotulava isso "ICM ativo" e imprimia, na mesma linha, a prosa
+    "arriscar custa mais do que dobrar rende" ao lado de um 1.000 que a
+    desmentia. Winner-take-all é só o caso particular desses prêmios serem zero.
+    """
+    assert abs(icm.bubble_factor([10.0, 10.0, 10.0], [0.5, 0.25, 0.25], 0, 1) - 1.0) < 1e-12
+    run(base("--payouts", "0.5,0.25,0.25"))
+    out = capsys.readouterr().out
+    assert "chip EV" in out
+    assert "ICM ativo" not in out
+
+
+def test_flat_payouts_report_indifference_instead_of_solving(capsys):
+    """Prêmios todos iguais: o EV$ não depende do resultado da mão, então não
+    existe equilíbrio determinado.
+
+    Rodar o solver ali produzia uma tabela de "Equilíbrio" completa e plausível
+    a partir de ruído de ponto flutuante — chegando a recomendar FOLD com AA.
+    Mesma política do caminho heads-up, que já curto-circuita esse caso.
+    """
+    assert run(base("--payouts", "0.33,0.33,0.33")) == 0
+    out = capsys.readouterr().out
+    assert "indiferente" in out
+    assert "Equilíbrio" not in out
+    assert "FOLD" not in out
+
+
 def test_shows_every_decision_the_seat_faces(capsys):
     """O SB decide duas vezes e o BB três — mostrar uma só esconderia metade
     da resposta, incluindo, para o SB, a situação mais comum: o BTN age antes."""
@@ -75,10 +105,15 @@ def test_reports_sampling_error(capsys):
 
 
 def test_warns_when_it_did_not_converge(capsys):
+    """Uma iteração não converge nunca, então o aviso TEM de sair.
+
+    A versão anterior era `if "AVISO" in out:` — se o aviso sumisse, o teste
+    que existe para garanti-lo passaria calado.
+    """
     run(base("--iterations", "1", "--samples", "400"))
     out = capsys.readouterr().out
-    if "AVISO" in out:
-        assert "NÃO é um equilíbrio" in out
+    assert "AVISO" in out
+    assert "NÃO é um equilíbrio" in out
 
 
 def test_invalid_seat_reports_the_field(capsys):

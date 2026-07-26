@@ -28,8 +28,44 @@ def _check_player_index(idx, n, label):
     return idx_int
 
 
-def icm_ev(stacks, payouts):
-    """EV em dinheiro de cada jogador. Stacks zerados já estão eliminados."""
+def _place_the_dead(ev, dead, tail, tiebreak):
+    """Distribui as colocações finais entre os já eliminados.
+
+    Sem `tiebreak`, divide igualmente — o que só é correto quando eles saíram
+    empatados. A regra praticada em torneio (PokerStars, TDA) é que, entre
+    jogadores eliminados na MESMA mão, quem começou a mão com mais fichas
+    termina em colocação melhor. `tiebreak` traz os stacks pré-mão para isso.
+
+    Empate genuíno em `tiebreak` divide as colocações do grupo — aí sim a
+    divisão igual é o resultado certo, e não um default por falta de dado.
+    """
+    if tiebreak is None:
+        share = sum(tail) / len(dead)
+        for i in dead:
+            ev[i] = share
+        return
+    ordenados = sorted(dead, key=lambda i: -float(tiebreak[i]))
+    pos = 0
+    while pos < len(ordenados):
+        fim = pos
+        while (fim + 1 < len(ordenados)
+               and float(tiebreak[ordenados[fim + 1]]) == float(tiebreak[ordenados[pos]])):
+            fim += 1
+        grupo = ordenados[pos:fim + 1]
+        share = sum(tail[pos:fim + 1]) / len(grupo)
+        for i in grupo:
+            ev[i] = share
+        pos = fim + 1
+
+
+def icm_ev(stacks, payouts, tiebreak=None):
+    """EV em dinheiro de cada jogador. Stacks zerados já estão eliminados.
+
+    `tiebreak` (opcional) são os stacks ANTES da mão, usados para ordenar
+    jogadores que zeraram na mesma mão: quem tinha mais fichas fica na frente.
+    Sem ele as colocações dos eliminados são divididas igualmente, o que só
+    vale quando eles de fato empataram — ver `_place_the_dead`.
+    """
     stacks = [float(s) for s in stacks]
     n = len(stacks)
     if n == 0:
@@ -38,6 +74,9 @@ def icm_ev(stacks, payouts):
         raise ValueError("stack negativo")
     if not any(s > 0 for s in stacks):
         raise ValueError("nenhum jogador com fichas")
+    if tiebreak is not None and len(tiebreak) != n:
+        raise ValueError(
+            f"tiebreak tem {len(tiebreak)} entradas, esperado {n} (uma por jogador)")
 
     pay = (list(float(p) for p in payouts) + [0.0] * n)[:n]
     alive = [i for i in range(n) if stacks[i] > 0]
@@ -46,9 +85,7 @@ def icm_ev(stacks, payouts):
     ev = [0.0] * n
     if dead:
         tail = pay[len(alive):]
-        share = sum(tail) / len(dead)
-        for i in dead:
-            ev[i] = share
+        _place_the_dead(ev, dead, tail, tiebreak)
         pay = pay[: len(alive)]
 
     a = len(alive)

@@ -55,8 +55,10 @@ def subgame_values(spot, sb_shove, bb_call, hero_seat):
     eff = min(sb, bb)
 
     def ev(sb_after, bb_after):
+        # tiebreak = stacks pré-mão: se SB e BB zerarem juntos (blind exato),
+        # quem tinha mais fichas fica na frente, em vez de dividir igualmente.
         return icm.icm_ev([btn, max(0.0, sb_after), max(0.0, bb_after)],
-                          spot.payouts)[hero_seat]
+                          spot.payouts, tiebreak=[btn, sb, bb])[hero_seat]
 
     v_sb_folda = ev(sb - sb_b, bb + sb_b)          # SB desiste: perde o small blind
     v_uncalled = ev(sb + bb_b, bb - bb_b)          # BB desiste: SB leva o big blind
