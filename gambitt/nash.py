@@ -75,6 +75,14 @@ def shove_ev(spot, call_range):
 
     win = eq - tie / 2.0
     lose = 1.0 - eq - tie / 2.0
+    # Mantém a decomposição win/tie/lose em vez de colapsar para
+    # `eq * ev_win + (1 - eq) * ev_lose`: hoje as duas formas são
+    # equivalentes porque o ICM heads-up é afim em fichas, e nesse regime
+    # um pote empatado cai exatamente no ponto médio entre ev_win e
+    # ev_lose (por isso os 111 testes não distinguem uma forma da outra).
+    # Isso deixa de valer com 3+ jogadores, onde um pote dividido a três
+    # não é o ponto médio de ganhar/perder — a razão de manter esta forma
+    # só se paga no trabalho 3-handed futuro. NÃO simplificar.
     showdown = win * ev_win + tie * ev_tie + lose * ev_lose
     return (1.0 - p_call) * ev_uncalled + p_call * showdown
 
@@ -103,6 +111,10 @@ def call_ev(spot, shove_range):
 
     win = eq - tie / 2.0
     lose = 1.0 - eq - tie / 2.0
+    # Mesma decomposição win/tie/lose de shove_ev, pelo mesmo motivo:
+    # equivalente à forma colapsada só porque o ICM heads-up é afim (pote
+    # empatado == ponto médio de ev_win/ev_lose); deixa de valer com 3+
+    # jogadores. NÃO simplificar — ver comentário em shove_ev.
     return win * ev_win + tie * ev_tie + lose * ev_lose
 
 

@@ -120,6 +120,7 @@ def to_combos(w, dead=()):
 
 
 def combo_count(w, dead=()):
+    """Soma dos pesos dos combos do range, já descontados os bloqueadores."""
     return float(sum(weight for _, weight in to_combos(w, dead)))
 
 
