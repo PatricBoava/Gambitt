@@ -60,7 +60,12 @@ def distribute(commits, ranks):
     payouts = [0.0] * n
     for pot, eligible in layers(commits, folded=folded):
         if not eligible:
-            # ninguém elegível nesta camada: devolve a quem contribuiu
+            # Camada formada só por fichas de quem foldou. Não sai de uma
+            # sequência legal de apostas — quem detém o maior commit total não
+            # pode ser quem foldou, porque só se folda diante de uma aposta de
+            # alguém que já comprometeu pelo menos o mesmo. Se chegou aqui, o
+            # chamador montou commits/ranks inconsistentes; falhar alto é mais
+            # seguro que inventar uma devolução e devolver número errado.
             raise ValueError("camada de pote sem jogador elegível")
         best = max(ranks[i] for i in eligible)
         winners = [i for i in eligible if ranks[i] == best]

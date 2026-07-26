@@ -79,6 +79,27 @@ def test_rejects_invalid_input():
         sidepot.layers([10.0, 10.0], folded=[-1])         # negativo nunca aliasa
 
 
+def test_layer_of_dead_money_only_fails_loudly():
+    # Commits/ranks inconsistentes: quem foldou é quem mais comprometeu, o que
+    # não sai de uma sequência legal de apostas. A camada de 7bb acima do maior
+    # commit vivo não tem dono, e inventar uma devolução daria número errado.
+    with pytest.raises(ValueError, match="sem jogador elegível"):
+        sidepot.distribute([10.0, 3.0, 3.0], [None, 5, 3])
+
+
+def test_order_code_rejects_malformed_input():
+    with pytest.raises(ValueError):
+        sidepot.order_code((0, 1), 3)          # order menor que k
+    with pytest.raises(ValueError):
+        sidepot.order_code((0, 1, 2, 0), 3)    # order maior que k
+    with pytest.raises(ValueError):
+        sidepot.order_code((0, 3, 1), 3)       # dígito fora de [0, k)
+    with pytest.raises(ValueError):
+        sidepot.decode_order(27, 3)            # código == k**k, fora de faixa
+    with pytest.raises(ValueError):
+        sidepot.decode_order(-1, 3)
+
+
 def test_order_code_round_trips():
     for k in (2, 3):
         seen = set()
