@@ -1134,15 +1134,30 @@ def subgame_values(spot, sb_shove, bb_call, hero_seat):
     v += f_shove * (1.0 - f_call) * ev(sb + bb_b, bb - bb_b)
 
     # 3) SB dá shove, BB paga: showdown pelo stack efetivo
-    if f_shove > 0 and f_call > 0:
-        _, eq_por_classe, _ = nash._showdown_weights(bb_call)
-        w = np.asarray(sb_shove, dtype=float) * _COMBOS
-        peso = w.sum()
-        eq_sb = float((eq_por_classe * w).sum() / peso) if peso > 0 else 0.5
-        v += f_shove * f_call * (
-            eq_sb * ev(sb + eff, bb - eff) + (1.0 - eq_sb) * ev(sb - eff, bb + eff)
-        )
-    return v
+    #
+    # CORRIGIDO — duas vezes. Ver gambitt/subgame.py para a versão final.
+    #
+    # (a) Colapsar em `eq_sb * vence + (1 - eq_sb) * perde` descarta o termo de
+    #     empate. Isso é um no-op em heads-up (ICM afim, pote dividido cai no
+    #     ponto médio) e deixa de ser assim que há um terceiro vivo — que é
+    #     exatamente o caso aqui, o BTN. O comentário em nash.shove_ev avisa
+    #     disso e manda não simplificar. Com SB e BB ambos em AA (empate ~95%)
+    #     o colapso erra o valor de fold do BTN em ~10%: 0.3667 contra 0.3350.
+    #
+    # (b) `f_call` é a frequência incondicional do range. A probabilidade certa
+    #     é `p_call` POR CLASSE do SB, que _showdown_weights já devolve
+    #     corrigida por bloqueador: com o SB em AA sobra 1 combo de AA para o
+    #     BB em 1225, não os 6 em 1326 — 5,5x de diferença.
+    #
+    # A forma correta reusa a mesma estrutura de nash.shove_ev, trocando só o
+    # assento cujo EV$ se lê:
+    #
+    #     p_call, eq, tie = nash._showdown_weights(bb_call)
+    #     win, lose = eq - tie/2, 1 - eq - tie/2
+    #     showdown   = win*v_vence + tie*v_empate + lose*v_perde
+    #     por_classe = (1 - p_call) * v_uncalled + p_call * showdown
+    #     w = sb_shove * _COMBOS / ranges.TOTAL_COMBOS
+    #     return (1 - w.sum()) * v_sb_folda + (w * por_classe).sum()
 ```
 
 - [ ] **Step 4: Rodar e confirmar que passam**
