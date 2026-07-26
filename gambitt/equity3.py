@@ -42,9 +42,19 @@ def _combo_pool(weights):
     return arr, w / w.sum()
 
 
+_CLASS_COMBOS = None
+
+
 def _class_combo_pool():
-    """Para cada uma das 169 classes, seus combos concretos."""
-    return [np.array(cards.expand_class(i), dtype=np.int64) for i in range(169)]
+    """Para cada uma das 169 classes, seus combos concretos.
+
+    Cacheado: o solver chama isto nove vezes por refresh e o conteúdo é
+    constante — 169 chamadas a `expand_class` por nó era desperdício puro.
+    """
+    global _CLASS_COMBOS
+    if _CLASS_COMBOS is None:
+        _CLASS_COMBOS = [np.array(cards.expand_class(i), dtype=np.int64) for i in range(169)]
+    return _CLASS_COMBOS
 
 
 def expected_value_all_classes(hero_seat, villain_ranges, commits, values_by_code,
@@ -84,16 +94,8 @@ def expected_value_all_classes(hero_seat, villain_ranges, commits, values_by_cod
             f"para {k} jogadores no showdown")
 
     pools = [_combo_pool(villain_ranges[s]) for s in seats[1:]]
-    per_class = _class_combo_pool()
     dead = np.array(sorted(set(dead)), dtype=np.int64)
-
-    ev = np.zeros(169)
-    err = np.zeros(169)
-    for i in range(169):
-        vals = _sample_values(per_class[i], pools, values_by_code, k, int(samples), rng, dead)
-        ev[i] = vals.mean()
-        err[i] = vals.std(ddof=1) / np.sqrt(len(vals)) if len(vals) > 1 else 0.0
-    return ev, err
+    return _sample_all_classes(pools, values_by_code, k, int(samples), rng, dead)
 
 
 def _pattern_codes(evals, k):
@@ -110,33 +112,91 @@ def _pattern_codes(evals, k):
     return (order * (k ** np.arange(k))).sum(axis=1)
 
 
-def _sample_values(hero_combos, villain_pools, values_by_code, k, samples, rng, dead):
-    """Valor do herói em `samples` showdowns amostrados.
+_PADDED = None
+_ROWS_POR_LOTE = 400_000
 
-    O herói ocupa sempre a coluna 0 do array de avaliações, e os vilões seguem
-    na ordem de assento — é essa ordem que `values_by_code` assume.
+
+def _padded_class_combos():
+    """Combos das 169 classes num array retangular (169, 12, 2) + contagens.
+
+    Permite escolher o combo do herói de QUALQUER classe com uma indexação só,
+    que é o que torna possível amostrar as 169 classes num único lote.
     """
-    need = samples
-    out = []
-    while need > 0:
-        draw = int(need * 2.2) + 64
-        hands = [hero_combos[rng.integers(0, len(hero_combos), size=draw)]]
-        for arr, p in villain_pools:
-            hands.append(arr[rng.choice(len(arr), size=draw, p=p)])
-        board = rng.integers(0, 52, size=(draw, 5))
-        allc = np.concatenate(hands + [board], axis=1)          # (draw, 2k+5)
-        bad = np.isin(allc, dead).any(axis=1) if dead.size else np.zeros(draw, dtype=bool)
-        srt = np.sort(allc, axis=1)
-        bad |= (np.diff(srt, axis=1) == 0).any(axis=1)
-        keep = allc[~bad]
-        if len(keep):
-            out.append(keep)
-        need = samples - sum(len(a) for a in out)
-    allc = np.concatenate(out, axis=0)[:samples]
+    global _PADDED
+    if _PADDED is None:
+        per = _class_combo_pool()
+        largura = max(len(a) for a in per)
+        pad = np.zeros((169, largura, 2), dtype=np.int64)
+        cnt = np.empty(169, dtype=np.int64)
+        for i, a in enumerate(per):
+            pad[i, :len(a)] = a
+            cnt[i] = len(a)
+        _PADDED = (pad, cnt)
+    return _PADDED
 
-    board = allc[:, 2 * k:]
-    evals = np.empty((allc.shape[0], k), dtype=np.int64)
-    for j in range(k):
-        evals[:, j] = eval7_batch(np.concatenate([allc[:, 2 * j:2 * j + 2], board], axis=1))
 
-    return values_by_code[_pattern_codes(evals, k)]
+def _sample_all_classes(villain_pools, values_by_code, k, samples, rng, dead):
+    """Média e erro por classe, amostrando todas as 169 num lote só.
+
+    Um laço de 169 iterações fazia dezenas de chamadas numpy sobre arrays de
+    poucos milhares de linhas, onde o overhead por chamada domina o trabalho
+    real. Aqui as classes viajam juntas e cada operação vê centenas de milhares
+    de linhas de uma vez; o herói de cada linha sai da classe indicada por
+    `rows`. O resultado é estatisticamente idêntico — mesma distribuição, mesma
+    rejeição por carta repetida.
+
+    O número de amostras aceitas por classe pode passar de `samples` (a rejeição
+    não é uniforme entre classes), o que só melhora a estimativa: a média sobre
+    quantas amostras aceitas houver é não-enviesada de qualquer forma.
+    """
+    pad, cnt = _padded_class_combos()
+    soma = np.zeros(169)
+    soma_q = np.zeros(169)
+    tidos = np.zeros(169, dtype=np.int64)
+    falta = np.full(169, samples, dtype=np.int64)
+    # Aceitação da rejeição: ~0.50 com dois jogadores (9 cartas), ~0.34 com três
+    # (11). Começa no analítico e se auto-ajusta ao medido.
+    fator = 2.1 if k <= 2 else 3.1
+
+    while falta.any():
+        pendentes = np.nonzero(falta)[0]
+        por_classe = (falta[pendentes] * fator).astype(np.int64) + 32
+        # fatia em lotes para o pico de memória não crescer com `samples`
+        corte = np.searchsorted(np.cumsum(por_classe), _ROWS_POR_LOTE) + 1
+        for ini in range(0, len(pendentes), max(1, corte)):
+            bloco = pendentes[ini:ini + max(1, corte)]
+            rows = np.repeat(bloco, por_classe[ini:ini + max(1, corte)])
+            n = len(rows)
+
+            escolha = (rng.random(n) * cnt[rows]).astype(np.int64)
+            maos = [pad[rows, escolha]]
+            for arr, p in villain_pools:
+                maos.append(arr[rng.choice(len(arr), size=n, p=p)])
+            board = rng.integers(0, 52, size=(n, 5))
+            allc = np.concatenate(maos + [board], axis=1)       # (n, 2k+5)
+
+            ruim = np.isin(allc, dead).any(axis=1) if dead.size else np.zeros(n, dtype=bool)
+            ruim |= (np.diff(np.sort(allc, axis=1), axis=1) == 0).any(axis=1)
+            bons = allc[~ruim]
+            classes = rows[~ruim]
+            if not len(bons):
+                continue
+
+            tabuleiro = bons[:, 2 * k:]
+            evals = np.empty((len(bons), k), dtype=np.int64)
+            for j in range(k):
+                evals[:, j] = eval7_batch(
+                    np.concatenate([bons[:, 2 * j:2 * j + 2], tabuleiro], axis=1))
+            vals = values_by_code[_pattern_codes(evals, k)]
+
+            soma += np.bincount(classes, weights=vals, minlength=169)
+            soma_q += np.bincount(classes, weights=vals * vals, minlength=169)
+            tidos += np.bincount(classes, minlength=169)
+
+        fator = min(8.0, max(1.5, float(por_classe.sum()) / max(1, int(tidos.sum())) * 1.1)) \
+            if tidos.sum() else fator
+        falta = np.maximum(0, samples - tidos)
+
+    media = soma / tidos
+    var = np.maximum(0.0, (soma_q - soma * media) / np.maximum(1, tidos - 1))
+    return media, np.sqrt(var / tidos)

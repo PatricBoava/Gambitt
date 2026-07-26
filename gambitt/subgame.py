@@ -20,6 +20,28 @@ from . import cards, icm, nash, ranges
 _COMBOS = np.array([len(cards.expand_class(i)) for i in range(169)], dtype=float)
 
 
+def showdown_split(range_a, range_b):
+    """P(A vence), P(empate), P(B vence) agregado sobre os dois ranges.
+
+    Serve quem não está na mão: um espectador não precisa do resultado por
+    classe, só da distribuição de desfechos entre os dois que foram ao
+    showdown. O peso conjunto usa `p_call` POR CLASSE de A, que já vem
+    corrigido por bloqueador — a frequência incondicional do range de B
+    superestimaria os confrontos em que os dois querem as mesmas cartas.
+
+    Devolve (0, 0, 0) quando o showdown não pode acontecer.
+    """
+    p_call, eq, tie = nash._showdown_weights(np.asarray(range_b, dtype=float))
+    w = np.asarray(range_a, dtype=float) * _COMBOS / ranges.TOTAL_COMBOS
+    joint = w * p_call
+    z = float(joint.sum())
+    if z <= 0.0:
+        return 0.0, 0.0, 0.0
+    vence = float((joint * (eq - tie / 2.0)).sum() / z)
+    empata = float((joint * tie).sum() / z)
+    return vence, empata, 1.0 - vence - empata
+
+
 def subgame_values(spot, sb_shove, bb_call, hero_seat):
     """EV$ de `hero_seat` no sub-jogo que segue o fold do BTN."""
     if isinstance(hero_seat, bool) or not isinstance(hero_seat, numbers.Integral):
