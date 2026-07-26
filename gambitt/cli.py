@@ -4,13 +4,14 @@ import argparse
 import math
 import sys
 
-from . import cards, icm, nash
+from . import cards, icm, nash, nash3, spot3
 
-# Este CLI só resolve spots heads-up: no máximo 2 posições pagas fazem
-# sentido aqui. Mais que isso não é "um payout maior", é um modelo
-# diferente (3+ jogadores) que este solver não representa — aceitar em
+# O subcomando `spot` só resolve spots heads-up: no máximo 2 posições pagas
+# fazem sentido ali. Mais que isso não é "um payout maior", é um modelo
+# diferente (3+ jogadores) que aquele solver não representa — aceitar em
 # silêncio mostraria ao operador um resultado de um spot que não é o que
-# ele pediu (as posições extras seriam truncadas sem aviso).
+# ele pediu (as posições extras seriam truncadas sem aviso). O `spot3`
+# passa 3.
 _MAX_PLAYERS = 2
 
 # Abaixo deste limiar, em bb, o custo real de errar a decisão é
@@ -23,7 +24,7 @@ _MAX_PLAYERS = 2
 _INDIFFERENCE_BB = 0.05
 
 
-def _parse_payouts(text):
+def _parse_payouts(text, players=_MAX_PLAYERS):
     if not text:
         return list(icm.WTA)
     try:
@@ -45,10 +46,10 @@ def _parse_payouts(text):
     if any(vals[i] < vals[i + 1] for i in range(len(vals) - 1)):
         raise ValueError(f"payouts precisa ser não-crescente "
                           f"(1º lugar ≥ 2º lugar ≥ ...): {text!r}")
-    if len(vals) > _MAX_PLAYERS:
-        raise ValueError(f"payouts tem {len(vals)} posições, mas este CLI só "
-                          f"resolve heads-up ({_MAX_PLAYERS} jogadores) — "
-                          f"posições extras seriam truncadas em silêncio: {text!r}")
+    if len(vals) > players:
+        raise ValueError(f"payouts tem {len(vals)} posições, mas este spot tem "
+                          f"{players} jogadores — posições extras seriam "
+                          f"truncadas em silêncio: {text!r}")
     return vals
 
 
@@ -169,6 +170,135 @@ def render_spot(spot, hero, sol):
     return "\n".join(lines)
 
 
+_SEATS = {"btn": spot3.BTN, "sb": spot3.SB, "bb": spot3.BB}
+_SEAT_NAME = {spot3.BTN: "BTN", spot3.SB: "SB", spot3.BB: "BB"}
+
+# Cada assento tem tantas decisões quanto situações distintas enfrenta, e é
+# exatamente por isso que o solver resolve SEIS estratégias e não três. Mostrar
+# uma só por assento esconderia metade da resposta — para o SB, inclusive a
+# situação mais comum, já que o BTN age antes dele.
+_DECISOES = {
+    spot3.BTN: [("BTN age primeiro", "btn_shove", "SHOVE")],
+    spot3.SB: [("BTN deu shove", "sb_call", "CALL"),
+               ("BTN foldou", "sb_shove", "SHOVE")],
+    spot3.BB: [("BTN deu shove, SB foldou", "bb_call_vs_one", "CALL"),
+               ("BTN e SB all-in", "bb_call_vs_two", "CALL"),
+               ("BTN foldou, SB deu shove", "bb_call_vs_sb", "CALL")],
+}
+
+_RESUMO = [("BTN shove", "btn_shove"),
+           ("SB call vs BTN", "sb_call"),
+           ("SB shove (BTN foldou)", "sb_shove"),
+           ("BB call vs 1 all-in", "bb_call_vs_one"),
+           ("BB call vs 2 all-ins", "bb_call_vs_two"),
+           ("BB call vs shove do SB", "bb_call_vs_sb")]
+
+
+def _bubble_lines3(spot, seat):
+    """Bubble factor do herói contra CADA adversário.
+
+    Um número só exigiria escolher um vilão arbitrário, e com stacks desiguais
+    os dois valores diferem — é justamente contra quem cobre o herói que
+    arriscar custa mais.
+    """
+    partes = []
+    for outro in (0, 1, 2):
+        if outro == seat:
+            continue
+        try:
+            bf = icm.bubble_factor(spot.stacks, spot.payouts, seat, outro)
+            partes.append(f"vs {_SEAT_NAME[outro]} {bf:.3f}")
+        except ValueError:
+            partes.append(f"vs {_SEAT_NAME[outro]} indefinido")
+    return "   ·   ".join(partes)
+
+
+def render_spot3(spot, seat, hand, sol):
+    """Bloco de saída do spot 3-handed."""
+    wta = len(spot.payouts) == 1 or all(p == 0 for p in spot.payouts[1:])
+    lines = [f"3-HANDED  BTN {spot.btn_stack:g}bb  ·  SB {spot.sb_stack:g}bb  "
+             f"·  BB {spot.bb_stack:g}bb"]
+
+    if wta:
+        lines.append("Regime: chip EV (winner-take-all — só o 1º lugar paga)")
+        lines.append("  Sem prêmio de sobrevivência, o EV$ é linear em fichas e o "
+                     "bubble factor é 1 mesmo com três jogadores.")
+    else:
+        lines.append(f"Regime: ICM ativo   ·   bubble factor {_bubble_lines3(spot, seat)}")
+        lines.append("  Com três jogadores a chegada deixa de ser linear em fichas: "
+                     "arriscar custa mais do que dobrar rende.")
+
+    lines.append("")
+    lines.append("Equilíbrio:")
+    for rotulo, attr in _RESUMO:
+        pct = nash.range_percent(getattr(sol.strategy, attr))
+        lines.append(f"  {rotulo:<24s} {pct * 100:5.1f}%")
+
+    if not sol.converged:
+        lines.append("")
+        lines.append("AVISO: o solver atingiu o teto de iterações sem convergir. "
+                     "Fictitious play não tem garantia de convergência com três "
+                     "jogadores — o resultado abaixo NÃO é um equilíbrio.")
+
+    idx = cards.hand_class_index(hand)
+    lines.append("")
+    lines.append(f"Assento: {_SEAT_NAME[seat]}   ·   Mão: {cards.hand_class_str(idx)}")
+    for situacao, attr, acao in _DECISOES[seat]:
+        freq = float(getattr(sol.strategy, attr)[idx])
+        escolha = acao if freq > 0.5 else "FOLD"
+        lines.append(f"  {situacao:<26s} ▸  {escolha:<5s}  (freq. {freq * 100:.0f}%)")
+
+    lines.append("")
+    lines.append(f"  Erro de amostragem estimado: ±{sol.sample_error:.4f} "
+                 f"(aumente --samples para reduzir)")
+    nota = ""
+    if sol.limited_by_sampling:
+        nota = " — abaixo do erro de amostragem, indistinguível de zero"
+    lines.append(f"  Exploitability: {sol.exploitability:.5f} "
+                 f"em {sol.iterations} iterações{nota}")
+    return "\n".join(lines)
+
+
+def _run_spot3(a):
+    """Despacho do subcomando spot3. Nenhum caminho vaza traceback: entrada
+    inválida sai com código 2 nomeando o campo."""
+    try:
+        payouts = _parse_payouts(a.payouts, players=3)
+    except ValueError as exc:
+        print(f"erro em --payouts: {exc}", file=sys.stderr)
+        return 2
+
+    # `argparse` com `type=float` aceita "nan"/"inf" em silêncio, e nan escapa
+    # de toda comparação de sinal — sem esta checagem viraria um resultado de
+    # aparência confiável recheado de nan.
+    for rotulo, v in (("--btn", a.btn), ("--sb", a.sb), ("--bb", a.bb)):
+        if not math.isfinite(v):
+            print(f"erro em {rotulo}: valor não finito: {v!r}", file=sys.stderr)
+            return 2
+
+    try:
+        spot = spot3.ThreeSpot(btn_stack=a.btn, sb_stack=a.sb, bb_stack=a.bb,
+                               payouts=payouts)
+    except ValueError as exc:
+        print(f"erro de stack: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        cards.hand_class_index(a.hand)
+    except ValueError as exc:
+        print(f"erro em --hand: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        sol = nash3.solve_pushfold_3(spot, iterations=a.iterations, samples=a.samples)
+    except ValueError as exc:
+        print(f"erro ao resolver o spot: {exc}", file=sys.stderr)
+        return 2
+
+    print(render_spot3(spot, _SEATS[a.seat], a.hand, sol))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="gambitt", description="solver de Sit & Go")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -178,7 +308,22 @@ def main(argv=None):
     sp.add_argument("--hand", help="mão do herói em notação (ex.: AJo)")
     sp.add_argument("--payouts", help="prêmios separados por vírgula (default: winner-take-all)")
     sp.add_argument("--iterations", type=int, default=3000)
+
+    sp3 = sub.add_parser("spot3", help="resolve um spot de push/fold 3-handed")
+    sp3.add_argument("--btn", type=float, required=True, help="stack do button, em bb")
+    sp3.add_argument("--sb", type=float, required=True, help="stack do small blind, em bb")
+    sp3.add_argument("--bb", type=float, required=True, help="stack do big blind, em bb")
+    sp3.add_argument("--hand", required=True, help="mão do herói em notação (ex.: AJo)")
+    sp3.add_argument("--seat", required=True, choices=sorted(_SEATS),
+                     help="assento do herói")
+    sp3.add_argument("--payouts", help="prêmios separados por vírgula (default: winner-take-all)")
+    sp3.add_argument("--samples", type=int, default=5000)
+    sp3.add_argument("--iterations", type=int, default=1000)
+
     a = ap.parse_args(argv)
+
+    if a.cmd == "spot3":
+        return _run_spot3(a)
 
     try:
         payouts = _parse_payouts(a.payouts)
