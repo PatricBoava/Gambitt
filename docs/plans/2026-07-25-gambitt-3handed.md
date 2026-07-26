@@ -468,21 +468,22 @@ def test_degenerates_to_the_validated_two_way_engine():
         assert abs(ev[i] - esperado[i]) < 0.25, f"{name}: {ev[i]:.3f} vs {esperado[i]:.3f}"
 
 
-def test_three_way_values_sum_to_the_pot():
-    """Somando o valor dos três assentos sobre a mesma configuração, o total tem
-    de fechar o pote — nenhuma ficha aparece ou some no showdown."""
-    r = ranges.parse_range("22+, A2s+, KTs+, ATo+")
+def test_equal_commits_conserve_the_pot():
+    """CORRIGIDO. A versão original somava TRÊS execuções independentes, cada
+    uma com o herói segurando QQ — isso é 3x o EV de QQ, não o pote, e QQ está
+    bem acima de um terço contra aquele range, então o teste falharia.
+
+    Herói e vilões saem do MESMO range (todas as mãos) com commits iguais: por
+    simetria um assento leva exatamente um terço. Com range cheio a ponderação
+    por combos é exata — condicionar os vilões não distorce a mão do herói.
+    """
+    full = np.ones(169)
     commits = [10.0, 10.0, 10.0]
-    total = 0.0
-    hero = cards.hand_class_index("QQ")
-    for seat in (0, 1, 2):
-        villains = {s: r for s in (0, 1, 2) if s != seat}
-        ev, _ = equity3.expected_value_all_classes(
-            hero_seat=seat, villain_ranges=villains, commits=commits,
-            values_by_code=chip_values(commits, seat), samples=20000, rng=rng(seat + 1),
-        )
-        total += ev[hero]
-    assert abs(total - 30.0) < 1.5
+    ev, _ = equity3.expected_value_all_classes(
+        hero_seat=0, villain_ranges={1: full, 2: full}, commits=commits,
+        values_by_code=chip_values(commits, 0), samples=8000, rng=rng(3),
+    )
+    assert abs(float((ev * class_weights()).sum()) - 10.0) < 0.1
 
 
 def test_stronger_hands_earn_more():
@@ -496,16 +497,16 @@ def test_stronger_hands_earn_more():
     assert ev[cards.hand_class_index("QQ")] > ev[cards.hand_class_index("72o")]
 
 
-def test_short_all_in_cannot_win_more_than_the_main_pot():
-    """O herói curto disputa só a camada que cobriu, mesmo com a melhor mão."""
-    r = ranges.parse_range("22+")
-    commits = [20.0, 5.0, 20.0]
-    ev, _ = equity3.expected_value_all_classes(
-        hero_seat=1, villain_ranges={0: r, 2: r}, commits=commits,
-        values_by_code=chip_values(commits, 1), samples=20000, rng=rng(),
-    )
-    # pote principal = 5 x 3 = 15; nada acima disso é alcançável
-    assert ev[cards.hand_class_index("AA")] <= 15.0 + 1e-9
+def test_uneven_commits_conserve_the_pot():
+    """CORRIGIDO. A versão original (`ev[AA] <= 15`) era vácua: 15 já é o valor
+    máximo do próprio `values_by_code`, então a asserção valia por construção e
+    nenhum erro de camada podia quebrá-la.
+
+    Com [20, 5, 20] o pote se parte em camadas e a soma do que os três assentos
+    levam tem de fechar 45 fichas — o que um erro de camada quebra. Corpo em
+    tests/test_equity3.py; também confere que o curto fica abaixo do pote
+    principal e que os dois cobertos são simétricos.
+    """
 
 
 def test_is_deterministic_under_a_fixed_seed():
@@ -552,9 +553,19 @@ def test_nonlinear_values_are_not_averaged_as_chips():
         hero_seat=0, villain_ranges={1: villain}, commits=commits,
         values_by_code=vals, samples=20000, rng=rng(5),
     )
-    aa = cards.hand_class_index("AA")
-    assert 0.0 <= ev[aa] <= 1.0
-    assert ev[aa] > ev[cards.hand_class_index("72o")]
+    # CORRIGIDO — renomeado para test_win_only_values_pin_the_tie_encoding.
+    # As asserções originais (0 <= ev <= 1 e ev[AA] > ev[72o]) não diziam nada
+    # sobre a propriedade do nome: qualquer implementação sã as satisfaz. O
+    # valor construído acima É a probabilidade de vitória limpa, e o motor
+    # 2-way já dá esse número como eq - tie/2 — então a âncora existe e não
+    # estava sendo usada. Isso apanha o que o teste de degeneração não apanha:
+    # tratar empate como vitória devolve eq + tie/2 e passa lá igualmente,
+    # porque dentro da equity empate e vitória se compensam.
+    _, eq, tie = nash._showdown_weights(villain)
+    win = eq - tie / 2.0
+    for name in ["AA", "77", "T9s", "72o"]:
+        i = cards.hand_class_index(name)
+        assert abs(ev[i] - win[i]) < 0.02, f"{name}: {ev[i]:.4f} vs win {win[i]:.4f}"
 
 
 def test_rejects_invalid_input():
@@ -635,16 +646,15 @@ def expected_value_all_classes(hero_seat, villain_ranges, commits, values_by_cod
     """
     commits = [float(c) for c in commits]
     n = len(commits)
-    if not isinstance(hero_seat, int) or isinstance(hero_seat, bool):
-        raise ValueError(f"hero_seat inválido (esperado int): {hero_seat!r}")
-    if not 0 <= hero_seat < n:
-        raise ValueError(f"hero_seat fora de faixa: {hero_seat} (0 <= assento < {n})")
+    # `_check_seat` usa numbers.Integral (aceita escalar numpy) e rejeita
+    # negativo explicitamente, como icm._check_player_index.
+    hero_seat = _check_seat(hero_seat, n, "hero_seat")
     if not villain_ranges:
         raise ValueError("nenhum vilão informado")
     for seat in villain_ranges:
-        if not isinstance(seat, int) or isinstance(seat, bool) or not 0 <= seat < n \
-                or seat == hero_seat:
-            raise ValueError(f"assento de vilão inválido: {seat!r}")
+        s = _check_seat(seat, n, "assento de vilão")
+        if s == hero_seat:
+            raise ValueError(f"assento de vilão igual ao do herói: {s}")
     if samples <= 0:
         raise ValueError(f"samples precisa ser positivo: {samples}")
 
