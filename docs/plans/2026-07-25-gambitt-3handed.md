@@ -296,31 +296,55 @@ def test_other_stacks_defaults_to_empty_and_preserves_behaviour():
 
 
 def test_a_third_live_player_changes_the_dollar_ev():
-    """Com um terceiro vivo o ICM deixa de ser afim em fichas, então o EV muda."""
-    two = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.5, 0.3, 0.2])
-    three = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.5, 0.3, 0.2], other_stacks=[10.0])
+    """Com um terceiro vivo o ICM deixa de ser afim em fichas, então o EV muda.
+
+    Os dois spots usam a MESMA estrutura de prêmios de dois lugares. Isso é
+    deliberado: `icm_ev` trunca `payouts` ao número de jogadores, então um
+    ladder de três lugares faria o caso de dois disputar um pool menor, e a
+    diferença viria do dinheiro em jogo, não do ICM. Com [0.65, 0.35] o pool é
+    1.0 nos dois lados e só a estrutura muda.
+    """
+    two = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35])
+    three = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35], other_stacks=[10.0])
     assert abs(nash.fold_ev(two) - nash.fold_ev(three)) > 1e-6
 
 
 def test_icm_bites_again_when_a_third_player_is_alive():
     """O resultado central do spec anterior vale para torneio de dois, não para
-    dois numa mão de um torneio de três. Com um terceiro vivo, a margem de shove
-    de uma mão marginal encolhe sob ladder frente ao chip EV."""
-    marginal = cards.hand_class_index("K9o")
-    chip = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=icm.WTA, other_stacks=[10.0])
-    ladder = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.5, 0.3, 0.2], other_stacks=[10.0])
-    call = ranges.parse_range("22+, A2s+, ATo+")
-    edge_chip = nash.shove_ev(chip, call)[marginal] - nash.fold_ev(chip)
-    edge_ladder = nash.shove_ev(ladder, call)[marginal] - nash.fold_ev(ladder)
-    assert edge_ladder < edge_chip
+    dois numa mão de um torneio de três. Com um terceiro vivo e ladder, o range
+    de shove APERTA frente ao chip EV.
+
+    O teste compara o SINAL de (shove_ev - fold_ev), não a magnitude. Comparar
+    magnitudes seria artefato de escala: sob WTA o spread do prêmio é 1.0 e sob
+    [0.5, 0.3, 0.2] a faixa de EV do herói é 0.3, então qualquer edge encolhe
+    por construção. O sinal é invariante a transformação afim positiva — é
+    exatamente o que distingue pressão de ICM de mudança de unidade.
+
+    Os parâmetros importam: com stacks curtos e um call range estreito o roubo
+    é tão lucrativo que as 169 classes dão shove nas duas estruturas e o teste
+    não mede nada. A 15bb contra um call de 19,5% sobra margem de verdade.
+    """
+    chip = nash.HuSpot(sb_stack=15, bb_stack=15, payouts=icm.WTA, other_stacks=[15.0])
+    ladder = nash.HuSpot(sb_stack=15, bb_stack=15, payouts=[0.5, 0.3, 0.2], other_stacks=[15.0])
+    call = ranges.parse_range("22+, A2s+, K9s+, QTs+, A7o+, KJo+")
+
+    shove_chip = nash.shove_ev(chip, call) > nash.fold_ev(chip)
+    shove_ladder = nash.shove_ev(ladder, call) > nash.fold_ev(ladder)
+
+    # 163 classes contra 65: o efeito é grande demais para ser ruído de fronteira.
+    assert shove_ladder.sum() < shove_chip.sum()          # aperta
+    assert np.all(shove_chip[shove_ladder])               # e é subconjunto próprio
 
 
-def test_rejects_non_positive_other_stacks():
-    with pytest.raises(ValueError):
-        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=icm.WTA, other_stacks=[0.0])
-    with pytest.raises(ValueError):
-        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=icm.WTA, other_stacks=[-5.0])
+def test_rejects_invalid_other_stacks():
+    for bad in ([0.0], [-5.0], [float("nan")], [float("inf")], ["10"]):
+        with pytest.raises(ValueError):
+            nash.HuSpot(sb_stack=10, bb_stack=10, payouts=icm.WTA, other_stacks=bad)
 ```
+
+`nan` e `inf` são obrigatórios aqui: `s <= 0` é `False` para `nan`, então uma
+validação ingênua deixa passar e o EV sai `nan` sem erro — o mesmo defeito que
+o review final dos marcos 1–2 encontrou na CLI.
 
 Se `pytest` não estiver importado no arquivo, acrescente `import pytest` ao topo.
 
@@ -341,9 +365,15 @@ E acrescentar a validação ao fim de `__post_init__`:
 
 ```python
         for s in self.other_stacks:
-            if not isinstance(s, (int, float)) or s <= 0:
-                raise ValueError(f"stack de terceiro vivo precisa ser positivo: {s!r}")
+            if isinstance(s, bool) or not isinstance(s, numbers.Real):
+                raise ValueError(f"stack de terceiro vivo inválido: {s!r}")
+            if not math.isfinite(s) or s <= 0:
+                raise ValueError(f"stack de terceiro vivo precisa ser positivo e finito: {s!r}")
 ```
+
+`numbers.Real` em vez de `(int, float)` para aceitar escalares numpy, como já
+faz `icm._check_player_index`; `math.isfinite` porque `nan <= 0` é `False`.
+Acrescentar `import math` e `import numbers` ao topo de `nash.py`.
 
 Substituir `_sb_ev` e `_bb_ev` por versões que incluem os terceiros:
 

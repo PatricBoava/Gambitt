@@ -5,6 +5,8 @@ Bloqueadores entram via equity.availability_matrix(), o que transforma
 "quantos combos do vilão sobram" em multiplicação de matriz.
 """
 
+import math
+import numbers
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -19,12 +21,23 @@ class HuSpot:
     payouts: list = field(default_factory=lambda: list(icm.WTA))
     sb_blind: float = 0.5
     bb_blind: float = 1.0
+    # Stacks dos jogadores vivos no torneio que NÃO estão nesta mão. Vazio
+    # reproduz o comportamento anterior à árvore 3-handed, onde os dois da mão
+    # eram todo o torneio.
+    other_stacks: list = field(default_factory=list)
 
     def __post_init__(self):
         if self.sb_stack <= 0 or self.bb_stack <= 0:
             raise ValueError("ambos os jogadores precisam de fichas")
         if self.sb_stack < self.sb_blind or self.bb_stack < self.bb_blind:
             raise ValueError("stack menor que o blind postado")
+        for s in self.other_stacks:
+            if isinstance(s, bool) or not isinstance(s, numbers.Real):
+                raise ValueError(f"stack de terceiro vivo inválido: {s!r}")
+            if not math.isfinite(s) or s <= 0:
+                raise ValueError(
+                    f"stack de terceiro vivo precisa ser positivo e finito: {s!r}"
+                )
 
     @property
     def effective(self):
@@ -32,11 +45,13 @@ class HuSpot:
 
 
 def _sb_ev(spot, sb_stack, bb_stack):
-    return icm.icm_ev([sb_stack, bb_stack], spot.payouts)[0]
+    # Os vivos fora da mão entram no ICM: com três no torneio a chegada deixa
+    # de ser linear em fichas, e o payout volta a mudar decisão.
+    return icm.icm_ev([sb_stack, bb_stack] + list(spot.other_stacks), spot.payouts)[0]
 
 
 def _bb_ev(spot, sb_stack, bb_stack):
-    return icm.icm_ev([sb_stack, bb_stack], spot.payouts)[1]
+    return icm.icm_ev([sb_stack, bb_stack] + list(spot.other_stacks), spot.payouts)[1]
 
 
 def fold_ev(spot):

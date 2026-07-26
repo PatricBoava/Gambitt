@@ -110,3 +110,58 @@ def test_showdown_weights_pins_villain_broadcast_orientation():
     # (em vez de 6), então p_call[22] < p_call[AA]. Isso pina a correção de
     # bloqueador junto com a orientação.
     assert p_call[pp22] < p_call[aa]
+
+
+def test_other_stacks_defaults_to_empty_and_preserves_behaviour():
+    """Sem terceiros vivos, o resultado é idêntico ao de antes da refatoração."""
+    a = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35])
+    b = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35], other_stacks=[])
+    assert nash.fold_ev(a) == nash.fold_ev(b)
+    assert np.allclose(nash.shove_ev(a, np.ones(169)), nash.shove_ev(b, np.ones(169)))
+
+
+def test_a_third_live_player_changes_the_dollar_ev():
+    """Com um terceiro vivo o ICM deixa de ser afim em fichas, então o EV muda.
+
+    Os dois spots usam a MESMA estrutura de prêmios de dois lugares. Isso é
+    deliberado: `icm_ev` trunca `payouts` ao número de jogadores, então um
+    ladder de três lugares faria o caso de dois disputar um pool menor, e a
+    diferença viria do dinheiro em jogo, não do ICM. Com [0.65, 0.35] o pool é
+    1.0 nos dois lados e só a estrutura muda.
+    """
+    two = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35])
+    three = nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[0.65, 0.35], other_stacks=[10.0])
+    assert abs(nash.fold_ev(two) - nash.fold_ev(three)) > 1e-6
+
+
+def test_icm_bites_again_when_a_third_player_is_alive():
+    """O resultado central do spec anterior vale para torneio de dois, não para
+    dois numa mão de um torneio de três. Com um terceiro vivo e ladder, o range
+    de shove APERTA frente ao chip EV.
+
+    O teste compara o SINAL de (shove_ev - fold_ev), não a magnitude. Comparar
+    magnitudes seria artefato de escala: sob WTA o spread do prêmio é 1.0 e sob
+    [0.5, 0.3, 0.2] a faixa de EV do herói é 0.3, então qualquer edge encolhe
+    por construção. O sinal é invariante a transformação afim positiva — é
+    exatamente o que distingue pressão de ICM de mudança de unidade.
+
+    Os parâmetros importam: com stacks curtos e um call range estreito o roubo
+    é tão lucrativo que as 169 classes dão shove nas duas estruturas e o teste
+    não mede nada. A 15bb contra um call de 19,5% sobra margem de verdade.
+    """
+    chip = nash.HuSpot(sb_stack=15, bb_stack=15, payouts=icm.WTA, other_stacks=[15.0])
+    ladder = nash.HuSpot(sb_stack=15, bb_stack=15, payouts=[0.5, 0.3, 0.2], other_stacks=[15.0])
+    call = ranges.parse_range("22+, A2s+, K9s+, QTs+, A7o+, KJo+")
+
+    shove_chip = nash.shove_ev(chip, call) > nash.fold_ev(chip)
+    shove_ladder = nash.shove_ev(ladder, call) > nash.fold_ev(ladder)
+
+    # 163 classes contra 65: o efeito é grande demais para ser ruído de fronteira.
+    assert shove_ladder.sum() < shove_chip.sum()          # aperta
+    assert np.all(shove_chip[shove_ladder])               # e é subconjunto próprio
+
+
+def test_rejects_invalid_other_stacks():
+    for bad in ([0.0], [-5.0], [float("nan")], [float("inf")], ["10"]):
+        with pytest.raises(ValueError):
+            nash.HuSpot(sb_stack=10, bb_stack=10, payouts=icm.WTA, other_stacks=bad)
