@@ -136,7 +136,47 @@ Todo teste que afirme uma propriedade deve ser validado por **injeção do bug q
 
 **Custo por spot da ordem de um minuto.** Aceitável em CLI, ruim para o painel web que vem depois. O painel precisará de cache por spot; isso é problema do plano seguinte e não deve ser antecipado aqui.
 
-## 12. Marcos
+## 12. Onde a implementação divergiu deste spec
+
+Registrado aqui porque spec que envelhece em silêncio vira armadilha para quem o lê
+depois. Ver os commits `1990f8f..feba4ad` e o plano correspondente.
+
+**§6 — a interface do Monte Carlo mudou de nome e de contrato.** Ficou
+`expected_value_all_classes(hero_seat, villain_ranges, commits, values_by_code,
+samples, rng, dead=())`. O parâmetro novo, `values_by_code`, é o que resolve um
+problema que este spec não tinha visto: o ICM **não é linear em fichas**, então
+mediar payoffs em fichas e converter no fim dá resposta errada — a conversão da média
+não é a média da conversão. A solução é pré-computar o EV\$ de cada **padrão de
+ranking** (no máximo 27 chamadas de `icm_ev` por nó) e deixar o Monte Carlo acumular
+valores já em dólares. `sidepot.order_code` faz a codificação.
+
+**§4 — foldar quase nunca encerra a mão.** O spec já registrava isso para o BTN
+(§5), mas vale para mais dois nós: quando o SB folda, o BB ainda decide; quando o BB
+folda contra dois all-ins, BTN e SB ainda vão ao showdown. Em ambos o valor de foldar
+é a média sobre o que vem depois, com quem saiu como espectador
+(`subgame.showdown_split`).
+
+**§6 — só os showdowns 3-way usam Monte Carlo.** Seis dos nove nós da árvore são
+2-way, e para esses a matriz 169×169 já dá win/tie/lose exato com correção de
+bloqueador. Além de cortar o custo por spot de ~10 min para ~2, deixa o sub-jogo
+SB×BB **sem erro de amostragem** — o que aperta o gate de degeneração da §10 para
+0,21pp no call e 0,63pp no shove.
+
+**§8 — a exploitability soma seis termos, não três**: uma por decisão, não uma por
+jogador. É soma sem ponderar pela probabilidade de alcançar cada nó, portanto um
+limite superior — parar abaixo de `tol` é conservador.
+
+**§9 — o erro de amostragem também é um piso para a convergência.** A exploitability
+não pode ser medida abaixo dele, então `tol` menor que o erro é alvo inalcançável por
+construção. O solver reporta `limited_by_sampling` quando foi esse o limite que
+prendeu, em vez de chamar de equilíbrio o que a estimativa não consegue enxergar.
+
+**Aproximação declarada, ausente do spec:** a probabilidade de SB e BB pagarem é
+tratada como condicionalmente independente dada a mão do herói. Cada uma vem corrigida
+por bloqueador contra o herói, mas o bloqueio entre os dois vilões é ignorado — efeito
+de segunda ordem, e o que os solvers de push/fold fazem.
+
+## 13. Marcos
 
 1. **`sidepot.py`** — divisão de pote com stacks desiguais. Pura, sem dependências, testável exaustivamente.
 2. **Refatoração de `nash.py`** — stacks dos vivos fora da mão, aditiva e retrocompatível.
