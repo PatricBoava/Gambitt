@@ -12,17 +12,19 @@ tempo real durante o jogo (RTA) é proibida pelos termos da PokerStars, com
 consequência praticada de banimento e confisco de saldo. Toda entrada de spot é
 manual, feita pelo operador, fora da mesa.
 
-## O que os marcos 1–2 entregam (e o que não)
+## O que está entregue (e o que não)
 
-**Entregue:** push/fold heads-up com equity preflop exata (matriz 169×169,
-calibrada contra enumeração combinatorial completa) e ajuste ICM (Malmuth-Harville),
-via `gambitt/cli.py`.
+**Push/fold heads-up** com equity preflop exata (matriz 169×169, calibrada contra
+enumeração combinatorial completa) e ajuste ICM (Malmuth-Harville).
 
-**Fora do escopo destes marcos** (ver `docs/specs/2026-07-24-gambitt-design.md`):
-push/fold 3-handed (exige equity de pote 3-way, que a matriz 169×169 não fornece —
-problema próprio, com decisão de arquitetura própria), árvore preflop de stack médio
-(open/3bet/4bet), leitura postflop assistida, e o servidor/frontend/modo drill
-previstos no spec completo.
+**Push/fold 3-handed** (ver `docs/specs/2026-07-25-gambitt-3handed-design.md`): a
+árvore completa das seis estratégias, potes laterais com stacks desiguais e ICM de
+três jogadores. Showdowns 2-way saem da matriz exata; só os 3-way usam Monte Carlo
+sobre ranges, o que mantém o sub-jogo livre de erro de amostragem.
+
+**Fora do escopo por enquanto:** árvore preflop de stack médio (open/3bet/4bet),
+leitura postflop assistida, e o servidor/frontend/modo drill previstos no spec
+completo. Mesas de quatro ou mais jogadores.
 
 ## Instalação e uso
 
@@ -57,6 +59,50 @@ comando só reporta o equilíbrio, sem uma decisão de mão específica. `--payo
 uma lista de prêmios separados por vírgula (ex.: `--payouts 0.65,0.35`); sem a flag,
 assume winner-take-all.
 
+### 3-handed
+
+```bash
+python3 -m gambitt.cli spot3 --btn 20 --sb 8 --bb 15 --hand 55 --seat bb \
+        --payouts 0.5,0.3,0.2
+```
+
+```
+3-HANDED  BTN 20bb  ·  SB 8bb  ·  BB 15bb
+Regime: ICM ativo   ·   bubble factor vs BTN 1.563   ·   vs SB 1.098
+  Com três jogadores a chegada deixa de ser linear em fichas: arriscar custa mais do que dobrar rende.
+
+Equilíbrio:
+  BTN shove                 39.1%
+  SB call vs BTN            11.2%
+  SB shove (BTN foldou)     58.0%
+  BB call vs 1 all-in        8.2%
+  BB call vs 2 all-ins       6.3%
+  BB call vs shove do SB    36.2%
+
+Assento: BB   ·   Mão: 55
+  BTN deu shove, SB foldou   ▸  FOLD   (freq. 0%)
+  BTN e SB all-in            ▸  FOLD   (freq. 0%)
+  BTN foldou, SB deu shove   ▸  CALL   (freq. 100%)
+
+  Erro de amostragem estimado: ±0.0022 (aumente --samples para reduzir)
+  Exploitability: 0.00021 em 400 iterações — abaixo do erro de amostragem, indistinguível de zero
+```
+
+Os dois bubble factors explicam sozinhos por que a mesma mão folda contra um
+adversário e paga contra o outro: o BTN cobre o herói (1.563), o SB não (1.098).
+
+`--seat` escolhe o assento do herói (`btn`, `sb` ou `bb`) e a saída lista **todas**
+as decisões que aquele assento enfrenta — o SB decide duas vezes e o BB três, porque
+a resposta certa muda com a situação. `--samples` e `--iterations` controlam o custo:
+os defaults (5000/1000) levam cerca de dois minutos por spot; valores menores saem
+mais rápido com erro de amostragem maior, e o número é reportado.
+
+**Convergência:** fictitious play tem garantia de convergência em jogos de soma zero
+de dois jogadores; com três, não tem. O solver reporta sempre a exploitability medida
+e avisa quando não convergiu — resultado não-convergido nunca é apresentado como
+equilíbrio. Quando a exploitability fica abaixo do erro de amostragem, isso é dito
+explicitamente: ali ela não é distinguível de zero.
+
 ## Rebuild da matriz de equity
 
 `data/preflop_equity.npz` (a matriz 169×169 de equity preflop, versionada no repo) é
@@ -85,3 +131,10 @@ O fato não-óbvio mais útil deste repositório: **em heads-up (2 jogadores), a
 estrutura de prêmios não muda nenhuma decisão** — joga-se chip EV puro, qualquer que
 seja o ladder de prêmios. Pressão de ICM de verdade (que aperta ranges) exige três ou
 mais jogadores restantes.
+
+O motor 3-handed mostra o outro lado do mesmo fato. Com 10bb em cada assento e
+prêmios 50/30/20, o range de shove do BTN cai de 33,7% (chip EV) para 23,7%, e o call
+do BB contra dois all-ins despenca a 1,9% — a assinatura de que sobreviver passou a
+valer dinheiro. E a fronteira entre os dois regimes é fina: no ramo em que o BTN
+folda, restam dois jogadores **na mão** mas ainda três **no torneio**, e o ICM
+continua mordendo. É por isso que `nash.HuSpot` tem `other_stacks`.
