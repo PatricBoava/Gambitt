@@ -896,10 +896,17 @@ class ThreeSpot:
         for name, v in (("btn", self.btn_stack), ("sb", self.sb_stack), ("bb", self.bb_stack)):
             if v <= 0:
                 raise ValueError(f"stack do {name} precisa ser positivo: {v}")
-        if self.sb_stack < self.sb_blind:
-            raise ValueError("stack do SB menor que o small blind postado")
-        if self.bb_stack < self.bb_blind:
-            raise ValueError("stack do BB menor que o big blind postado")
+            # CORRIGIDO: exigir >= bb_blind nos TRÊS, não só sb >= sb_blind.
+            # Um stack entre o small e o big blind deixa o shove do curto abaixo
+            # do que o BB já postou, a camada de topo fica sem dono elegível e
+            # `sidepot.distribute` levanta. Push/fold abaixo de 1bb é degenerado;
+            # rejeitar na construção é mais honesto que devolver o número de uma
+            # árvore mal definida.
+            if v < self.bb_blind:
+                raise ValueError(
+                    f"stack do {name} menor que o big blind ({v} < {self.bb_blind}): "
+                    "a árvore de push/fold não é bem definida abaixo de 1bb"
+                )
         pays = list(self.payouts)
         if any(b > a for a, b in zip(pays, pays[1:])):
             raise ValueError(f"payouts precisa ser não-crescente: {pays}")
@@ -916,15 +923,18 @@ def commits_for(spot, shovers, callers):
     limitado pelo menor stack entre os envolvidos — ninguém arrisca mais do que
     o adversário pode cobrir.
     """
+    # CORRIGIDO. A versão original capava todo envolvido pelo MENOR stack, o que
+    # com 20/8/15 all-in a três daria [8, 8, 8] e um pote de 24 — sumindo com as
+    # 14 fichas que BTN e BB legitimamente disputam acima do curto. O pote real
+    # é 43 (24 principal + 14 lateral + 5 devolvidos ao BTN), exatamente o
+    # exemplo da §7 do spec. Não há cap: quem entra vai all-in com o stack
+    # inteiro e `sidepot.layers` devolve o excedente que ninguém cobriu.
     blinds = [0.0, spot.sb_blind, spot.bb_blind]
-    involved = list(shovers) + list(callers)
-    if not involved:
-        return list(blinds)
-    cap = min(spot.stacks[s] for s in involved)
-    out = []
-    for s in range(3):
-        out.append(min(spot.stacks[s], cap) if s in involved else blinds[s])
-    return out
+    involved = set(shovers) | set(callers)
+    for s in involved:
+        if s not in (BTN, SB, BB):
+            raise ValueError(f"assento inválido: {s!r}")
+    return [spot.stacks[s] if s in involved else blinds[s] for s in range(3)]
 
 
 def stacks_after(spot, commits, payoffs):
