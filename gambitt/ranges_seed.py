@@ -20,6 +20,8 @@ mais largo (menos manobra postflop, mais valor em levar os blinds), e a posiçã
 tardia abre mais que a adiantada.
 """
 
+import math
+
 import numpy as np
 
 from . import ranges as ranges_mod
@@ -71,8 +73,12 @@ def opening_range(position, stack_bb):
     if not np.isfinite(stack) or stack <= 0:
         raise ValueError(f"stack precisa ser positivo e finito: {stack_bb!r}")
 
+    anterior = 0.0
     for teto, notacao in _TABELA[pos]:
         if stack <= teto:
             pesos = ranges_mod.parse_range(notacao)
-            return pesos, f"{ORIGEM} — abertura de {pos.upper()} até {teto:g}bb"
+            faixa = (f"até {teto:g}bb" if math.isfinite(teto)
+                     else f"acima de {anterior:g}bb")
+            return pesos, f"{ORIGEM} — abertura de {pos.upper()}, {faixa}"
+        anterior = teto
     raise AssertionError("tabela sem faixa aberta no topo")   # pragma: no cover

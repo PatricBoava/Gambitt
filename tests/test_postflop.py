@@ -153,3 +153,10 @@ def test_empty_board_reproduces_the_verified_preflop_engine():
     peso[cards.hand_class_index("QQ")] = 1.0
     got = postflop.equity_vs_range(heroi, [], peso)
     assert abs(got.equity - equity.hand_vs_range(heroi, peso)) < 0.002
+
+
+def test_duplicate_card_error_names_the_card_readably():
+    """"carta repetida: 50" não diz nada a quem digitou "Ah"."""
+    with pytest.raises(ValueError, match="Ah"):
+        postflop.equity_vs_range(mao("Ah", "Kh"), mao("Ah", "7c", "2d"),
+                                 ranges.parse_range("22+"))

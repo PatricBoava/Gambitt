@@ -28,7 +28,7 @@ from math import comb
 
 import numpy as np
 
-from . import ranges as ranges_mod
+from . import cards, ranges as ranges_mod
 from .evaluator import eval7_batch
 
 _BOARDS_VALIDOS = (0, 3, 4, 5)
@@ -63,7 +63,9 @@ def _validate(hero, board):
     vistas = set()
     for c in todas:
         if int(c) in vistas:
-            raise ValueError(f"carta repetida entre mão e board: {int(c)}")
+            # Nomear pela notação, não pelo índice: "carta repetida: 50" não
+            # diz nada a quem digitou "Ah".
+            raise ValueError(f"carta repetida entre mão e board: {cards.card_str(int(c))}")
         vistas.add(int(c))
     return hero, board, vistas
 

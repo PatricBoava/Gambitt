@@ -77,3 +77,10 @@ def test_rejects_invalid_input():
     for bad in (0, -5, float("nan"), float("inf"), "dez"):
         with pytest.raises(ValueError):
             ranges_seed.opening_range("btn", bad)
+
+
+def test_the_open_ended_band_is_described_in_words():
+    """A última faixa não tem teto; formatar `inf` produzia "até infbb"."""
+    _, origem = ranges_seed.opening_range("btn", 40)
+    assert "inf" not in origem
+    assert "acima de" in origem
