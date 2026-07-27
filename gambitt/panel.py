@@ -107,6 +107,11 @@ def handle_seed(body):
     }
 
 
+def handle_drill_spots(body):
+    """Lista os spots presentes no cache — o universo de onde o drill sorteia."""
+    return {"spots": spotcache.list_all()}
+
+
 def handle_preflop(body):
     """Consulta o equilíbrio já resolvido. Miss não resolve em silêncio."""
     stacks = [_campo(body, k, float) for k in ("btn", "sb", "bb")]
@@ -140,6 +145,7 @@ def handle_preflop(body):
         freq = float(getattr(sol.strategy, attr)[idx])
         decisoes.append({
             "situation": situacao,
+            "key": attr,
             "action": acao if freq > 0.5 else "FOLD",
             "frequency": freq,
         })
@@ -217,7 +223,8 @@ def _distribuicao(eq):
 
 _ROTAS = {"/api/preflop": handle_preflop,
           "/api/postflop": handle_postflop,
-          "/api/seed": handle_seed}
+          "/api/seed": handle_seed,
+          "/api/drill/spots": handle_drill_spots}
 
 
 class _Handler(BaseHTTPRequestHandler):

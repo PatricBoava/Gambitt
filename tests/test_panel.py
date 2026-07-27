@@ -158,6 +158,25 @@ def test_preflop_reports_rounding_in_the_provenance():
     assert "20.3" in r["provenance"]
 
 
+def test_preflop_decisions_carry_a_stable_key():
+    """O drill casa a situação sorteada com a entrada certa da resposta por
+    este `key` — o texto em prosa de `situation` pode mudar de redação sem
+    avisar ninguém que depende dele."""
+    from gambitt import nash3, spot3
+    s = spot3.ThreeSpot(btn_stack=20, sb_stack=8, bb_stack=15,
+                        payouts=[0.5, 0.3, 0.2])
+    sol = nash3.solve_pushfold_3(s, iterations=8, samples=300,
+                                 rng=np.random.default_rng(1))
+    spotcache.save(
+        spotcache.cache_key([20.0, 8.0, 15.0], [0.5, 0.3, 0.2], [0.5, 1.0]),
+        spotcache.encode_solution3(sol, stacks=[20.0, 8.0, 15.0],
+                                   payouts=[0.5, 0.3, 0.2], blinds=[0.5, 1.0]))
+    r = panel.handle_preflop({"btn": 20, "sb": 8, "bb": 15,
+                              "seat": "bb", "hand": "55"})
+    assert {d["key"] for d in r["decisions"]} == \
+        {"bb_call_vs_one", "bb_call_vs_two", "bb_call_vs_sb"}
+
+
 def test_preflop_names_the_field_on_bad_input():
     ok = {"btn": 20, "sb": 8, "bb": 15, "seat": "bb", "hand": "55"}
     with pytest.raises(panel.PanelError, match="seat"):
@@ -193,3 +212,24 @@ def test_seed_names_the_field_on_bad_input():
 def test_the_three_sources_are_distinct_strings():
     assert len({panel.FONTE_EQUILIBRIO, panel.FONTE_EXATA,
                 panel.FONTE_CONVENCAO}) == 3
+
+
+# ---------------------------------------------------------------------- drill
+
+def test_drill_spots_is_empty_when_cache_is_empty():
+    assert panel.handle_drill_spots({}) == {"spots": []}
+
+
+def test_drill_spots_lists_what_is_cached():
+    from gambitt import nash3, spot3
+    s = spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10,
+                        payouts=[0.5, 0.3, 0.2])
+    sol = nash3.solve_pushfold_3(s, iterations=4, samples=200,
+                                 rng=np.random.default_rng(1))
+    spotcache.save(
+        spotcache.cache_key([10.0, 10.0, 10.0], [0.5, 0.3, 0.2], [0.5, 1.0]),
+        spotcache.encode_solution3(sol, stacks=[10.0, 10.0, 10.0],
+                                   payouts=[0.5, 0.3, 0.2], blinds=[0.5, 1.0]))
+    r = panel.handle_drill_spots({})
+    assert r["spots"] == [{"stacks": [10.0, 10.0, 10.0],
+                           "payouts": [0.5, 0.3, 0.2], "blinds": [0.5, 1.0]}]
