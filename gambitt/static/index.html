@@ -78,6 +78,7 @@
     <div class="abas">
       <button id="ab-pre" class="on" onclick="aba('pre')">Preflop</button>
       <button id="ab-pos" onclick="aba('pos')">Postflop</button>
+      <button id="ab-drill" onclick="aba('drill')">Drill</button>
     </div>
 
     <div id="f-pre">
@@ -119,6 +120,18 @@
       <div class="grade" id="grade"></div>
       <div id="rinfo" style="margin-top:6px;font-size:11px;color:var(--fraco)"></div>
       <button onclick="pedirPostflop()">Calcular equity exata</button>
+    </div>
+
+    <div id="f-drill" style="display:none">
+      <h2>Drill: sorteio e pontuação</h2>
+      <p style="color:var(--fraco);font-size:12px;margin:0 0 10px">
+        Sorteia um spot já pré-computado. Decida antes de revelar — a
+        pontuação é a frequência do equilíbrio para a ação que você escolheu,
+        não um certo/errado binário.</p>
+      <button onclick="sortear()">Sortear</button>
+      <button class="sec" onclick="reiniciarDrill()">Reiniciar sessão</button>
+      <div id="f-drill-pergunta" style="margin-top:10px"></div>
+      <div id="f-drill-stats" style="margin-top:14px"></div>
     </div>
   </section>
 
@@ -162,8 +175,10 @@ function infoRange() {
 function aba(qual) {
   document.getElementById("f-pre").style.display = qual === "pre" ? "" : "none";
   document.getElementById("f-pos").style.display = qual === "pos" ? "" : "none";
+  document.getElementById("f-drill").style.display = qual === "drill" ? "" : "none";
   document.getElementById("ab-pre").className = qual === "pre" ? "on" : "";
   document.getElementById("ab-pos").className = qual === "pos" ? "on" : "";
+  document.getElementById("ab-drill").className = qual === "drill" ? "on" : "";
 }
 async function post(rota, corpo) {
   const r = await fetch(rota, {method: "POST", headers: {"Content-Type": "application/json"},
@@ -262,7 +277,95 @@ async function pedirPostflop() {
       ${dist}`;
   } catch (e) { erro(e.message); }
 }
-montarGrade(); infoRange();
+let drillSpots = null;
+let drillAtual = null;
+let drillStats = {n: 0, soma: 0, historico: []};
+
+const SITUACOES_DRILL = {
+  btn: [["BTN age primeiro", "btn_shove", "SHOVE"]],
+  sb: [["BTN deu shove", "sb_call", "CALL"],
+       ["BTN foldou", "sb_shove", "SHOVE"]],
+  bb: [["BTN deu shove, SB foldou", "bb_call_vs_one", "CALL"],
+       ["BTN e SB all-in", "bb_call_vs_two", "CALL"],
+       ["BTN foldou, SB deu shove", "bb_call_vs_sb", "CALL"]],
+};
+const ASSENTOS_DRILL = ["btn", "sb", "bb"];
+const sorteia = arr => arr[Math.floor(Math.random() * arr.length)];
+
+async function carregarDrillSpots() {
+  const j = await post("/api/drill/spots", {});
+  drillSpots = j.spots;
+}
+
+async function sortear() {
+  try {
+    if (drillSpots === null) await carregarDrillSpots();
+    if (!drillSpots.length) {
+      document.getElementById("f-drill-pergunta").innerHTML =
+        '<div class="erro">Nenhum spot pré-computado ainda. Rode ' +
+        '<code>python3 -m gambitt.spotcache --stacks ...</code> antes de treinar.</div>';
+      return;
+    }
+    const spot = sorteia(drillSpots);
+    const seat = sorteia(ASSENTOS_DRILL);
+    const [situacao, key, acaoTexto] = sorteia(SITUACOES_DRILL[seat]);
+    const mao = sorteia(CLASSES);
+    drillAtual = {spot, seat, key, situacao, acaoTexto, mao};
+
+    document.getElementById("f-drill-pergunta").innerHTML = `
+      <p>BTN ${spot.stacks[0]}bb · SB ${spot.stacks[1]}bb · BB ${spot.stacks[2]}bb</p>
+      <p>Você é <b>${seat.toUpperCase()}</b> com <b>${mao}</b>.<br>${situacao}. O que você faz?</p>
+      <div class="par">
+        <button onclick="responderDrill('${acaoTexto}')">${acaoTexto}</button>
+        <button class="sec" onclick="responderDrill('FOLD')">FOLD</button>
+      </div>`;
+    document.getElementById("saida").innerHTML =
+      '<h2>Resultado</h2><p style="color:var(--fraco)">Escolha uma ação.</p>';
+  } catch (e) { erro(e.message); }
+}
+
+async function responderDrill(escolha) {
+  try {
+    const d = drillAtual;
+    const j = await post("/api/preflop", {
+      btn: d.spot.stacks[0], sb: d.spot.stacks[1], bb: d.spot.stacks[2],
+      seat: d.seat, hand: d.mao,
+      payouts: d.spot.payouts, blinds: d.spot.blinds});
+    if (!j.cached) { erro(j.message); return; }
+    const decisao = j.decisions.find(x => x.key === d.key);
+    const freq = decisao.frequency;
+    const score = escolha === d.acaoTexto ? freq : (1 - freq);
+
+    drillStats.n++;
+    drillStats.soma += score;
+    drillStats.historico.unshift(
+      `${d.seat.toUpperCase()} ${d.mao} — ${d.situacao} — escolheu ${escolha} — ${pc(score)}`);
+    drillStats.historico = drillStats.historico.slice(0, 8);
+    atualizarDrillStats();
+
+    document.getElementById("saida").innerHTML = `
+      <h2>Resultado</h2>
+      <p>Equilíbrio: <b class="${decisao.action === "FOLD" ? "fold" : "call"}">${decisao.action}</b>
+        (${d.acaoTexto} ${pc(freq)} · FOLD ${pc(1 - freq)})</p>
+      <p>Você escolheu <b>${escolha}</b> — score <b>${pc(score)}</b></p>`;
+  } catch (e) { erro(e.message); }
+}
+
+function atualizarDrillStats() {
+  const media = drillStats.n ? drillStats.soma / drillStats.n : 0;
+  document.getElementById("f-drill-stats").innerHTML = `
+    <p>${drillStats.n} mãos · score médio ${pc(media)}</p>
+    <ul style="margin:4px 0;padding-left:18px;font-size:12px;color:var(--fraco)">
+      ${drillStats.historico.map(h => `<li>${h}</li>`).join("")}
+    </ul>`;
+}
+
+function reiniciarDrill() {
+  drillStats = {n: 0, soma: 0, historico: []};
+  atualizarDrillStats();
+}
+
+montarGrade(); infoRange(); atualizarDrillStats();
 </script>
 </body>
 </html>
