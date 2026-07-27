@@ -26,9 +26,15 @@ sobre ranges, o que mantém o sub-jogo livre de erro de amostragem.
 consulta o equilíbrio preflop já resolvido (via cache) e calcula odds postflop
 **exatas** por enumeração completa, com o range que produziu o número sempre à vista.
 
+**Modo drill:** o painel sorteia um spot preflop já pré-computado (spot, assento,
+situação e mão, tudo uniforme), esconde a resposta até você decidir, e pontua a escolha
+pela frequência do equilíbrio — errar uma decisão 56/44 custa pouco, errar uma 95/5
+custa caro, e o score reflete essa diferença sem precisar de EV em dólar.
+
 **Fora do escopo por enquanto:** recomendação de sizing postflop (exige CFR, é outro
-motor), postflop multiway, árvore preflop de stack médio (open/3bet/4bet), modo drill.
-Mesas de quatro ou mais jogadores.
+motor), postflop multiway, árvore preflop de stack médio (open/3bet/4bet), drill
+postflop (a árvore de push/fold não tem flop — não há equilíbrio postflop para pontuar
+contra). Mesas de quatro ou mais jogadores.
 
 ## O painel
 
