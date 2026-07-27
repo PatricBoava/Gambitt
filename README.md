@@ -22,9 +22,47 @@ enumeração combinatorial completa) e ajuste ICM (Malmuth-Harville).
 três jogadores. Showdowns 2-way saem da matriz exata; só os 3-way usam Monte Carlo
 sobre ranges, o que mantém o sub-jogo livre de erro de amostragem.
 
-**Fora do escopo por enquanto:** árvore preflop de stack médio (open/3bet/4bet),
-leitura postflop assistida, e o servidor/frontend/modo drill previstos no spec
-completo. Mesas de quatro ou mais jogadores.
+**Painel local no navegador** (`docs/specs/2026-07-26-gambitt-painel-web.md`):
+consulta o equilíbrio preflop já resolvido (via cache) e calcula odds postflop
+**exatas** por enumeração completa, com o range que produziu o número sempre à vista.
+
+**Fora do escopo por enquanto:** recomendação de sizing postflop (exige CFR, é outro
+motor), postflop multiway, árvore preflop de stack médio (open/3bet/4bet), modo drill.
+Mesas de quatro ou mais jogadores.
+
+## O painel
+
+```bash
+python3 -m gambitt.spotcache --stacks 8,10,12,15,20   # pré-computa (~2 min/spot)
+python3 -m gambitt.panel                              # http://127.0.0.1:8000
+```
+
+O pré-cômputo é necessário porque um solve 3-handed custa ~2 min: sem ele o painel
+avisaria a cada consulta em vez de responder. `--dry-run` diz quantos spots faltam e
+o custo antes de gastar.
+
+**Postflop é exato, não amostrado.** Com o board na mesa o que falta enumerar é
+pequeno — 0,46s no flop, 0,23s no turn, direto no river. Não há erro estatístico a
+reportar porque não há amostragem.
+
+**Três procedências, três confiabilidades**, e o painel nunca as mistura:
+
+| Rótulo | O que é |
+|---|---|
+| `equilíbrio resolvido` | saída do solver, com exploitability e erro de amostragem |
+| `enumeração exata` | equity postflop; sem erro estatístico |
+| `convenção` | range de abertura de mercado — **chute calibrado, não equilíbrio** |
+
+**A contagem de outs não existe aqui.** "9 flush + 3 A + 3 K = 15" dupla-conta,
+ignora outs envenenados e pressupõe que você está atrás. No lugar vai a equity exata
+por carta seguinte. O peso de cada carta não é uniforme: um combo que contém a carta
+nunca coexiste com ela, então os pesos variam ~18% e a média ingênua erra a equity da
+street em 0,15pp.
+
+**O limite não é o cálculo, é o range.** A árvore de push/fold não tem flop — todo
+terminal dela é "alguém leva os blinds" ou showdown de all-in. Se a mão chegou ao
+flop, ela não foi push/fold, e nenhum range do solver se aplica. Postflop o range é
+premissa sua, e o painel a exibe junto de todo número em vez de escondê-la.
 
 ## Instalação e uso
 
