@@ -132,7 +132,8 @@ def test_preflop_serves_the_cached_solution_with_provenance():
     sol = nash3.solve_pushfold_3(s, iterations=8, samples=300,
                                  rng=np.random.default_rng(1))
     spotcache.save(spotcache.cache_key([20.0, 8.0, 15.0], [0.5, 0.3, 0.2], [0.5, 1.0]),
-                   spotcache.encode_solution3(sol))
+                   spotcache.encode_solution3(sol, stacks=[20.0, 8.0, 15.0],
+                                              payouts=[0.5, 0.3, 0.2], blinds=[0.5, 1.0]))
 
     r = panel.handle_preflop({"btn": 20, "sb": 8, "bb": 15,
                               "seat": "bb", "hand": "55"})
@@ -150,7 +151,8 @@ def test_preflop_reports_rounding_in_the_provenance():
     sol = nash3.solve_pushfold_3(s, iterations=8, samples=300,
                                  rng=np.random.default_rng(1))
     spotcache.save(spotcache.cache_key([20.0, 8.0, 15.0], [0.5, 0.3, 0.2], [0.5, 1.0]),
-                   spotcache.encode_solution3(sol))
+                   spotcache.encode_solution3(sol, stacks=[20.0, 8.0, 15.0],
+                                              payouts=[0.5, 0.3, 0.2], blinds=[0.5, 1.0]))
     r = panel.handle_preflop({"btn": 20.3, "sb": 8.1, "bb": 15.0,
                               "seat": "bb", "hand": "55"})
     assert "20.3" in r["provenance"]

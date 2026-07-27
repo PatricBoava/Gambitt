@@ -125,10 +125,18 @@ def save(key, payload):
     tmp.replace(_path(key))          # atômico: leitor nunca vê arquivo parcial
 
 
-def encode_solution3(sol):
-    """`Solution3` -> dicionário serializável."""
+def encode_solution3(sol, *, stacks, payouts, blinds):
+    """`Solution3` -> dicionário serializável.
+
+    `stacks`/`payouts`/`blinds` vão em claro no payload: a chave do cache é
+    um hash sem volta, e sem o spot em claro nenhuma listagem consegue dizer
+    o que cada arquivo representa (é o que `list_all` precisa).
+    """
     return {
         "kind": "solution3",
+        "spot": {"stacks": [float(s) for s in stacks],
+                 "payouts": [float(p) for p in payouts],
+                 "blinds": [float(b) for b in blinds]},
         "strategy": {n: [float(x) for x in getattr(sol.strategy, n)]
                      for n in _ESTRATEGIAS},
         "iterations": int(sol.iterations),
@@ -169,6 +177,25 @@ def lookup(stacks, payouts, blinds, step=1.0):
     )
 
 
+def list_all():
+    """Lista os spots presentes no cache, em claro.
+
+    Não decodifica a estratégia — só o suficiente pro drill saber o que existe
+    pra sortear. Arquivo corrompido é pulado, mesma tolerância de `load()`;
+    payload sem `spot` (formato antigo ou fixture crua de teste) também.
+    """
+    out = []
+    for p in cache_dir().glob("*.json"):
+        try:
+            payload = json.loads(p.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+        spot = payload.get("spot")
+        if spot is not None:
+            out.append(spot)
+    return out
+
+
 def precompute(stack_grid, payouts, blinds, *, step=1.0, iterations=1000,
                samples=5000, progress=None):
     """Resolve e grava toda combinação de `stack_grid`, pulando o que já existe.
@@ -194,7 +221,7 @@ def precompute(stack_grid, payouts, blinds, *, step=1.0, iterations=1000,
         spot = ThreeSpot(btn_stack=grade[0], sb_stack=grade[1], bb_stack=grade[2],
                          payouts=list(payouts), sb_blind=blinds[0], bb_blind=blinds[1])
         sol = solve_pushfold_3(spot, iterations=iterations, samples=samples)
-        save(key, encode_solution3(sol))
+        save(key, encode_solution3(sol, stacks=grade, payouts=payouts, blinds=blinds))
         gravados += 1
     return gravados, pulados
 

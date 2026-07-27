@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 import pytest
-from gambitt import nash3, spotcache
+from gambitt import nash3, spot3, spotcache
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +55,8 @@ def test_round_trip_preserves_the_solution():
             btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
         iterations=8, samples=300, rng=np.random.default_rng(1))
     key = spotcache.cache_key([10, 10, 10], PAY, BL)
-    spotcache.save(key, spotcache.encode_solution3(sol))
+    spotcache.save(key, spotcache.encode_solution3(
+        sol, stacks=[10, 10, 10], payouts=PAY, blinds=BL))
     voltou = spotcache.decode_solution3(spotcache.load(key))
     for n in ("btn_shove", "sb_call", "bb_call_vs_one",
               "bb_call_vs_two", "sb_shove", "bb_call_vs_sb"):
@@ -63,6 +64,18 @@ def test_round_trip_preserves_the_solution():
     assert voltou.converged == sol.converged
     assert voltou.iterations == sol.iterations
     assert abs(voltou.exploitability - sol.exploitability) < 1e-12
+
+
+def test_encode_solution3_embeds_the_spot_in_the_clear():
+    """A chave é um hash sem volta; sem o spot em claro no payload, nada
+    consegue dizer qual spot um arquivo do cache representa."""
+    sol = nash3.solve_pushfold_3(
+        spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
+        iterations=4, samples=200, rng=np.random.default_rng(1))
+    payload = spotcache.encode_solution3(
+        sol, stacks=[10, 10, 10], payouts=PAY, blinds=BL)
+    assert payload["spot"] == {"stacks": [10.0, 10.0, 10.0],
+                               "payouts": PAY, "blinds": BL}
 
 
 def test_miss_returns_none_and_never_solves():
@@ -120,6 +133,46 @@ def test_precompute_stores_a_decodable_solution():
     assert hit is not None
     sol = spotcache.decode_solution3(hit.payload)
     assert sol.strategy.btn_shove.shape == (169,)
+
+
+def test_list_all_is_empty_for_an_empty_cache():
+    assert spotcache.list_all() == []
+
+
+def test_list_all_returns_the_stacks_payouts_and_blinds_of_each_entry():
+    sol = nash3.solve_pushfold_3(
+        spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
+        iterations=4, samples=200, rng=np.random.default_rng(1))
+    spotcache.save(
+        spotcache.cache_key([10, 10, 10], PAY, BL),
+        spotcache.encode_solution3(sol, stacks=[10, 10, 10], payouts=PAY, blinds=BL))
+    assert spotcache.list_all() == [{"stacks": [10.0, 10.0, 10.0],
+                                     "payouts": PAY, "blinds": BL}]
+
+
+def test_list_all_does_not_deduplicate_distinct_spots():
+    """Duas entradas diferentes têm de aparecer as duas — a listagem não
+    pode colapsar por engano em algo tipo um `set` de dicts."""
+    sol = nash3.solve_pushfold_3(
+        spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
+        iterations=4, samples=200, rng=np.random.default_rng(1))
+    for stacks in ([10, 10, 10], [20, 8, 15]):
+        spotcache.save(
+            spotcache.cache_key(stacks, PAY, BL),
+            spotcache.encode_solution3(sol, stacks=stacks, payouts=PAY, blinds=BL))
+    assert len(spotcache.list_all()) == 2
+
+
+def test_list_all_skips_corrupt_files(cache_isolado):
+    (cache_isolado / "lixo.json").write_text("{isto não é json")
+    assert spotcache.list_all() == []
+
+
+def test_list_all_ignores_entries_without_a_spot():
+    """Payload sem `spot` (fixture crua de outro teste, ou formato antigo)
+    não derruba a listagem — só fica de fora dela."""
+    spotcache.save(spotcache.cache_key([9, 9, 9], PAY, BL), {"kind": "teste"})
+    assert spotcache.list_all() == []
 
 
 def test_dry_run_reports_without_solving(capsys):
