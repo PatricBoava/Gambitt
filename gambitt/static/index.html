@@ -325,8 +325,12 @@ async function sortear() {
 }
 
 async function responderDrill(escolha) {
+  // Sem sorteio pendente (já respondido, ou clique duplo enquanto a
+  // requisição anterior ainda estava em voo): nada a pontuar de novo.
+  if (!drillAtual) return;
+  const d = drillAtual;
+  drillAtual = null;              // invalida já aqui: o segundo clique não conta mão
   try {
-    const d = drillAtual;
     const j = await post("/api/preflop", {
       btn: d.spot.stacks[0], sb: d.spot.stacks[1], bb: d.spot.stacks[2],
       seat: d.seat, hand: d.mao,
@@ -343,6 +347,8 @@ async function responderDrill(escolha) {
     drillStats.historico = drillStats.historico.slice(0, 8);
     atualizarDrillStats();
 
+    // Some com os botões da pergunta respondida: nenhum dos dois continua clicável.
+    document.getElementById("f-drill-pergunta").innerHTML = "";
     document.getElementById("saida").innerHTML = `
       <h2>Resultado</h2>
       <p>Equilíbrio: <b class="${decisao.action === "FOLD" ? "fold" : "call"}">${decisao.action}</b>

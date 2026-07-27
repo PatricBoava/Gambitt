@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -233,3 +234,23 @@ def test_drill_spots_lists_what_is_cached():
     r = panel.handle_drill_spots({})
     assert r["spots"] == [{"stacks": [10.0, 10.0, 10.0],
                            "payouts": [0.5, 0.3, 0.2], "blinds": [0.5, 1.0]}]
+
+
+def test_drill_situations_match_between_panel_and_static_html():
+    """`panel._DECISOES` alimenta `/api/preflop`; `SITUACOES_DRILL` no
+    `index.html` alimenta o sorteio do drill no navegador. As duas cópias são
+    mantidas à mão e hoje são idênticas byte a byte — nada além deste teste
+    impede uma edição futura de re-parear prosa/atributo/ação num só lado,
+    caso em que o drill pergunta uma situação e pontua contra outra, sem
+    exceção nem sintoma visível.
+
+    Escopo deliberadamente restrito a panel.py <-> index.html: é o par que de
+    fato alimenta o drill via `/api/preflop`. `cli.py` tem sua própria cópia,
+    hoje idêntica, mas não alimenta o drill — fica de fora.
+    """
+    html = (Path(__file__).resolve().parent.parent
+            / "gambitt" / "static" / "index.html").read_text()
+    for decisoes in panel._DECISOES.values():
+        for situacao, attr, acao in decisoes:
+            trecho = f'["{situacao}", "{attr}", "{acao}"]'
+            assert trecho in html, f"divergência panel <-> index.html: {trecho!r}"

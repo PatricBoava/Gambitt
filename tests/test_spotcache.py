@@ -175,6 +175,30 @@ def test_list_all_ignores_entries_without_a_spot():
     assert spotcache.list_all() == []
 
 
+def test_list_all_drops_entries_from_a_stale_engine_generation(monkeypatch):
+    """`lookup()` já fica cego a uma entrada gravada por um motor anterior (a
+    chave recomputada com o fingerprint novo não bate mais com o arquivo) —
+    `list_all()` tinha de acompanhar, senão o drill oferece um spot que o
+    próprio painel não consegue responder."""
+    sol = nash3.solve_pushfold_3(
+        spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
+        iterations=4, samples=200, rng=np.random.default_rng(1))
+    spotcache.save(
+        spotcache.cache_key([10, 10, 10], PAY, BL),
+        spotcache.encode_solution3(sol, stacks=[10, 10, 10], payouts=PAY, blinds=BL))
+    assert len(spotcache.list_all()) == 1
+
+    monkeypatch.setattr(spotcache, "_fingerprint", "outro-motor")
+    assert spotcache.list_all() == []
+
+
+def test_list_all_ignores_a_malformed_spot(cache_isolado):
+    """`spot` presente mas incompleto (`{}`) não pode escapar pro JS do drill
+    — sem `stacks`/`payouts`/`blinds` o front quebraria tentando indexar."""
+    (cache_isolado / "malformado.json").write_text(json.dumps({"spot": {}}))
+    assert spotcache.list_all() == []
+
+
 def test_dry_run_reports_without_solving(capsys):
     assert spotcache._main(["--stacks", "10,12", "--dry-run"]) == 0
     out = capsys.readouterr().out

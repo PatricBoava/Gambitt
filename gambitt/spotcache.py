@@ -183,6 +183,12 @@ def list_all():
     Não decodifica a estratégia — só o suficiente pro drill saber o que existe
     pra sortear. Arquivo corrompido é pulado, mesma tolerância de `load()`;
     payload sem `spot` (formato antigo ou fixture crua de teste) também.
+
+    Recomputa a chave a partir do próprio `spot` e a compara ao nome do
+    arquivo: mudança no motor muda `engine_fingerprint()`, que já invalida
+    `lookup()` (a chave nova não bate mais com o arquivo velho) — sem esse
+    filtro, `list_all()` continuaria oferecendo a entrada da geração anterior,
+    e o drill sortearia um spot que o próprio painel não consegue responder.
     """
     out = []
     for p in cache_dir().glob("*.json"):
@@ -191,8 +197,14 @@ def list_all():
         except (json.JSONDecodeError, OSError):
             continue
         spot = payload.get("spot")
-        if spot is not None:
-            out.append(spot)
+        if spot is None:
+            continue
+        try:
+            if cache_key(spot["stacks"], spot["payouts"], spot["blinds"]) != p.stem:
+                continue          # geração anterior do motor: lookup não serviria
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append(spot)
     return out
 
 

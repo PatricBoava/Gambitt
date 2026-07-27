@@ -26,10 +26,13 @@ sobre ranges, o que mantém o sub-jogo livre de erro de amostragem.
 consulta o equilíbrio preflop já resolvido (via cache) e calcula odds postflop
 **exatas** por enumeração completa, com o range que produziu o número sempre à vista.
 
-**Modo drill:** o painel sorteia um spot preflop já pré-computado (spot, assento,
-situação e mão, tudo uniforme), esconde a resposta até você decidir, e pontua a escolha
-pela frequência do equilíbrio — errar uma decisão 56/44 custa pouco, errar uma 95/5
-custa caro, e o score reflete essa diferença sem precisar de EV em dólar.
+**Modo drill:** o painel sorteia um spot preflop já pré-computado, depois sorteia o
+assento e, dentro do assento sorteado, a situação (cada etapa é uniforme, mas o
+resultado sobre as seis decisões não é: BTN só tem uma situação e sai 1/3 das vezes,
+o BB tem três e cada uma sai 1/9) e a mão. Esconde a resposta até você decidir, e
+pontua a escolha pela frequência do equilíbrio — errar uma decisão 56/44 custa pouco,
+errar uma 95/5 custa caro, e o score reflete essa diferença sem precisar de EV em
+dólar.
 
 **Fora do escopo por enquanto:** recomendação de sizing postflop (exige CFR, é outro
 motor), postflop multiway, árvore preflop de stack médio (open/3bet/4bet), drill
