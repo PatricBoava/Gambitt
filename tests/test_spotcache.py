@@ -209,3 +209,34 @@ def test_dry_run_reports_without_solving(capsys):
 def test_cli_rejects_malformed_blinds(capsys):
     assert spotcache._main(["--blinds", "0.5", "--dry-run"]) == 2
     assert "blinds" in capsys.readouterr().err.lower()
+
+
+PAY_HU = [1.0]
+
+
+def test_round_trip_preserves_the_solution_hu():
+    from gambitt import nash
+    sol = nash.solve_pushfold_hu(
+        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=PAY_HU), iterations=50)
+    key = spotcache.cache_key([10, 10], PAY_HU, BL)
+    spotcache.save(key, spotcache.encode_solution_hu(
+        sol, stacks=[10, 10], payouts=PAY_HU, blinds=BL))
+    voltou = spotcache.decode_solution_hu(spotcache.load(key))
+    assert np.allclose(voltou.shove, sol.shove)
+    assert np.allclose(voltou.call, sol.call)
+    assert voltou.converged == sol.converged
+    assert voltou.iterations == sol.iterations
+    assert abs(voltou.exploitability - sol.exploitability) < 1e-12
+
+
+def test_encode_solution_hu_embeds_the_spot_in_the_clear():
+    """Mesma razão da versão 3-handed: a chave é hash sem volta, e sem o spot
+    em claro no payload nada consegue dizer o que um arquivo do cache é."""
+    from gambitt import nash
+    sol = nash.solve_pushfold_hu(
+        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=PAY_HU), iterations=20)
+    payload = spotcache.encode_solution_hu(
+        sol, stacks=[10, 10], payouts=PAY_HU, blinds=BL)
+    assert payload["spot"] == {"stacks": [10.0, 10.0],
+                               "payouts": PAY_HU, "blinds": BL}
+    assert payload["kind"] == "solution_hu"

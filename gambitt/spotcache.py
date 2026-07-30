@@ -162,6 +162,38 @@ def decode_solution3(payload):
     )
 
 
+def encode_solution_hu(sol, *, stacks, payouts, blinds):
+    """`nash.Solution` -> dicionário serializável.
+
+    Espelha `encode_solution3`, mas heads-up não usa Monte Carlo — showdowns
+    2-way saem da matriz exata — então não há `sample_error`/
+    `limited_by_sampling` para gravar.
+    """
+    return {
+        "kind": "solution_hu",
+        "spot": {"stacks": [float(s) for s in stacks],
+                 "payouts": [float(p) for p in payouts],
+                 "blinds": [float(b) for b in blinds]},
+        "shove": [float(x) for x in sol.shove],
+        "call": [float(x) for x in sol.call],
+        "iterations": int(sol.iterations),
+        "converged": bool(sol.converged),
+        "exploitability": float(sol.exploitability),
+    }
+
+
+def decode_solution_hu(payload):
+    """Inverso de `encode_solution_hu`, devolvendo arrays numpy."""
+    from .nash import Solution
+    return Solution(
+        shove=np.array(payload["shove"], dtype=float),
+        call=np.array(payload["call"], dtype=float),
+        iterations=payload["iterations"],
+        converged=payload["converged"],
+        exploitability=payload["exploitability"],
+    )
+
+
 def lookup(stacks, payouts, blinds, step=1.0):
     """Consulta o cache. Devolve `CacheHit` ou `None` — nunca resolve sozinho."""
     pedido = [float(s) for s in stacks]
