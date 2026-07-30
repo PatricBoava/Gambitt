@@ -190,6 +190,71 @@ def test_preflop_names_the_field_on_bad_input():
         panel.handle_preflop({k: v for k, v in ok.items() if k != "sb"})
 
 
+# --------------------------------------------------------------- preflop hu
+
+def test_preflop_hu_miss_says_so_instead_of_solving_silently():
+    r = panel.handle_preflop_hu({"sb": 10, "bb": 10, "seat": "bb", "hand": "55"})
+    assert r["cached"] is False
+    assert "cache" in r["message"]
+
+
+def test_preflop_hu_serves_the_cached_solution_sb():
+    from gambitt import nash
+    sol = nash.solve_pushfold_hu(
+        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[1.0]), iterations=50)
+    spotcache.save(spotcache.cache_key([10.0, 10.0], [1.0], [0.5, 1.0]),
+                   spotcache.encode_solution_hu(sol, stacks=[10.0, 10.0],
+                                                payouts=[1.0], blinds=[0.5, 1.0]))
+
+    r = panel.handle_preflop_hu({"sb": 10, "bb": 10, "seat": "sb", "hand": "AA"})
+    assert r["cached"] is True
+    assert r["source"] == panel.FONTE_EQUILIBRIO
+    assert "cache" in r["provenance"]
+    assert len(r["decisions"]) == 1
+    assert r["decisions"][0]["key"] == "shove"
+    assert sem_nan(r)
+
+
+def test_preflop_hu_serves_the_cached_solution_bb():
+    from gambitt import nash
+    sol = nash.solve_pushfold_hu(
+        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[1.0]), iterations=50)
+    spotcache.save(spotcache.cache_key([10.0, 10.0], [1.0], [0.5, 1.0]),
+                   spotcache.encode_solution_hu(sol, stacks=[10.0, 10.0],
+                                                payouts=[1.0], blinds=[0.5, 1.0]))
+
+    r = panel.handle_preflop_hu({"sb": 10, "bb": 10, "seat": "bb", "hand": "72o"})
+    assert r["decisions"][0]["key"] == "call"
+    assert r["decisions"][0]["action"] == "FOLD"    # 72o não paga all-in a 10bb
+
+
+def test_preflop_hu_reports_rounding_in_the_provenance():
+    from gambitt import nash
+    sol = nash.solve_pushfold_hu(
+        nash.HuSpot(sb_stack=10, bb_stack=10, payouts=[1.0]), iterations=50)
+    spotcache.save(spotcache.cache_key([10.0, 10.0], [1.0], [0.5, 1.0]),
+                   spotcache.encode_solution_hu(sol, stacks=[10.0, 10.0],
+                                                payouts=[1.0], blinds=[0.5, 1.0]))
+    r = panel.handle_preflop_hu({"sb": 10.4, "bb": 9.6, "seat": "sb", "hand": "AA"})
+    assert "10.4" in r["provenance"]
+
+
+def test_preflop_hu_names_the_field_on_bad_input():
+    ok = {"sb": 10, "bb": 10, "seat": "sb", "hand": "AA"}
+    with pytest.raises(panel.PanelError, match="seat"):
+        panel.handle_preflop_hu({**ok, "seat": "btn"})
+    with pytest.raises(panel.PanelError, match="mão"):
+        panel.handle_preflop_hu({**ok, "hand": "ZZ"})
+    with pytest.raises(panel.PanelError, match="bb"):
+        panel.handle_preflop_hu({k: v for k, v in ok.items() if k != "bb"})
+    with pytest.raises(panel.PanelError, match="sb"):
+        panel.handle_preflop_hu({**ok, "sb": float("nan")})
+
+
+def test_preflop_hu_route_is_registered():
+    assert panel._ROTAS["/api/preflop_hu"] is panel.handle_preflop_hu
+
+
 # ---------------------------------------------------------------------- seed
 
 def test_seed_labels_its_origin_as_convention():

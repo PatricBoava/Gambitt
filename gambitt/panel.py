@@ -41,6 +41,11 @@ _DECISOES = {
                ("BTN foldou, SB deu shove", "bb_call_vs_sb", "CALL")],
 }
 
+_DECISOES_HU = {
+    "sb": [("SB age primeiro", "shove", "SHOVE")],
+    "bb": [("SB deu shove", "call", "CALL")],
+}
+
 
 class PanelError(ValueError):
     """Entrada inválida, com o campo nomeado. Vira HTTP 400."""
@@ -165,6 +170,58 @@ def handle_preflop(body):
     }
 
 
+def handle_preflop_hu(body):
+    """Consulta o equilíbrio heads-up já resolvido. Espelha `handle_preflop`,
+    mas para dois jogadores — `nash.Solution` não tem `sample_error`/
+    `limited_by_sampling` porque heads-up não usa Monte Carlo (showdowns
+    2-way saem da matriz exata)."""
+    stacks = [_campo(body, k, float) for k in ("sb", "bb")]
+    seat_txt = str(body.get("seat", "")).lower()
+    if seat_txt not in _DECISOES_HU:
+        raise PanelError(f"seat inválido: {body.get('seat')!r} "
+                         f"(esperado {', '.join(_DECISOES_HU)})")
+    payouts = [float(p) for p in body.get("payouts", [1.0])]
+    blinds = [float(b) for b in body.get("blinds", [0.5, 1.0])]
+    mao = str(body.get("hand", "")).strip()
+    try:
+        idx = cards.hand_class_index(mao)
+    except ValueError:
+        raise PanelError(f"mão inválida: {mao!r}")
+
+    hit = spotcache.lookup(stacks, payouts, blinds)
+    if hit is None:
+        return {
+            "cached": False,
+            "source": FONTE_EQUILIBRIO,
+            "message": (
+                "spot não está no cache. Rode "
+                "`python3 -m gambitt.spotcache --hu --stacks ...` para "
+                "pré-computar."),
+        }
+
+    sol = spotcache.decode_solution_hu(hit.payload)
+    decisoes = []
+    for situacao, attr, acao in _DECISOES_HU[seat_txt]:
+        freq = float(getattr(sol, attr)[idx])
+        decisoes.append({
+            "situation": situacao, "key": attr,
+            "action": acao if freq > 0.5 else "FOLD",
+            "frequency": freq,
+        })
+    return {
+        "cached": True,
+        "source": FONTE_EQUILIBRIO,
+        "provenance": hit.note(),
+        "hand": cards.hand_class_str(idx),
+        "seat": seat_txt.upper(),
+        "decisions": decisoes,
+        "equilibrium": {"shove": nash.range_percent(sol.shove),
+                        "call": nash.range_percent(sol.call)},
+        "converged": sol.converged,
+        "exploitability": sol.exploitability,
+    }
+
+
 def handle_postflop(body):
     """Equity exata com board conhecido, mais o veredito de pot odds."""
     heroi = _parse_cards(body.get("hand", ""), "hand")
@@ -222,6 +279,7 @@ def _distribuicao(eq):
 
 
 _ROTAS = {"/api/preflop": handle_preflop,
+          "/api/preflop_hu": handle_preflop_hu,
           "/api/postflop": handle_postflop,
           "/api/seed": handle_seed,
           "/api/drill/spots": handle_drill_spots}
