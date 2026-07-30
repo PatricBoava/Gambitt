@@ -240,3 +240,48 @@ def test_encode_solution_hu_embeds_the_spot_in_the_clear():
     assert payload["spot"] == {"stacks": [10.0, 10.0],
                                "payouts": PAY_HU, "blinds": BL}
     assert payload["kind"] == "solution_hu"
+
+
+def test_precompute_hu_skips_what_is_already_cached():
+    grade = [10.0]
+    a = spotcache.precompute_hu(grade, PAY_HU, BL, iterations=50)
+    b = spotcache.precompute_hu(grade, PAY_HU, BL, iterations=50)
+    assert a == (1, 0)
+    assert b == (0, 1)
+
+
+def test_precompute_hu_stores_a_decodable_solution():
+    spotcache.precompute_hu([10.0], PAY_HU, BL, iterations=50)
+    hit = spotcache.lookup([10.0, 10.0], PAY_HU, BL)
+    assert hit is not None
+    sol = spotcache.decode_solution_hu(hit.payload)
+    assert sol.shove.shape == (169,)
+    assert sol.call.shape == (169,)
+
+
+def test_list_all_excludes_heads_up_entries():
+    """O drill indexa spot.stacks[0..2] e as chaves de estratégia 3-handed —
+    um spot heads-up (2 stacks) no mesmo store quebraria o sorteio em
+    silêncio se `list_all()` o devolvesse."""
+    spotcache.precompute_hu([10.0], PAY_HU, BL, iterations=50)
+    sol3 = nash3.solve_pushfold_3(
+        spot3.ThreeSpot(btn_stack=10, sb_stack=10, bb_stack=10, payouts=PAY),
+        iterations=4, samples=200, rng=np.random.default_rng(1))
+    spotcache.save(
+        spotcache.cache_key([10, 10, 10], PAY, BL),
+        spotcache.encode_solution3(sol3, stacks=[10, 10, 10], payouts=PAY, blinds=BL))
+    assert spotcache.list_all() == [{"stacks": [10.0, 10.0, 10.0],
+                                     "payouts": PAY, "blinds": BL}]
+
+
+def test_cli_hu_dry_run_reports_without_solving(capsys):
+    assert spotcache._main(["--stacks", "10,12", "--hu", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "4 spots" in out and "faltando" in out
+
+
+def test_cli_hu_defaults_payouts_to_winner_take_all():
+    """Sem --payouts, --hu não pode herdar por engano o default 3-handed
+    (0.5,0.3,0.2) — o default certo é WTA, o mesmo de `nash.HuSpot`."""
+    assert spotcache._main(["--stacks", "10", "--hu", "--iterations", "50"]) == 0
+    assert spotcache.lookup([10.0, 10.0], [1.0], [0.5, 1.0]) is not None
