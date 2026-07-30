@@ -76,12 +76,70 @@
 <main>
   <section class="painel">
     <div class="abas">
-      <button id="ab-pre" class="on" onclick="aba('pre')">Preflop</button>
+      <button id="ab-dec" class="on" onclick="aba('dec')">Decisão</button>
+      <button id="ab-pre" onclick="aba('pre')">Preflop</button>
       <button id="ab-pos" onclick="aba('pos')">Postflop</button>
       <button id="ab-drill" onclick="aba('drill')">Drill</button>
     </div>
 
-    <div id="f-pre">
+    <div id="f-dec">
+      <h2>Decisão — mão, board (se houver), posição, blind</h2>
+      <div class="par">
+        <div><label>Sua mão</label><input id="d-hand" value="55"></div>
+        <div><label>Jogadores</label>
+          <select id="d-players" onchange="atualizarFormDecisao()">
+            <option value="2">2 (heads-up)</option>
+            <option value="3" selected>3</option>
+          </select></div>
+      </div>
+
+      <div id="d-stacks-3">
+        <div class="linha">
+          <div><label>BTN</label><input id="d-btn" value="20"></div>
+          <div><label>SB</label><input id="d-sb" value="8"></div>
+          <div><label>BB</label><input id="d-bb" value="15"></div>
+        </div>
+        <label>Seu assento</label>
+        <select id="d-seat">
+          <option value="btn">BTN</option><option value="sb">SB</option>
+          <option value="bb" selected>BB</option>
+        </select>
+      </div>
+
+      <div id="d-stacks-2" style="display:none">
+        <div class="par">
+          <div><label>SB</label><input id="d-sb2" value="10"></div>
+          <div><label>BB</label><input id="d-bb2" value="10"></div>
+        </div>
+        <label>Seu assento</label>
+        <select id="d-seat2">
+          <option value="sb">SB</option><option value="bb" selected>BB</option>
+        </select>
+      </div>
+
+      <label>Prêmios (vazio = winner-take-all)</label>
+      <input id="d-pay" value="">
+
+      <label style="margin-top:14px">Board (vazio = decisão preflop)</label>
+      <input id="d-board" value="" placeholder="ex.: Qh 7h 2c">
+
+      <div id="d-postflop" style="display:none">
+        <div class="par">
+          <div><label>Posição do vilão</label>
+            <select id="d-vseat"><option value="btn">BTN</option>
+              <option value="sb">SB</option><option value="bb">BB</option></select></div>
+          <div><label>Stack dele (bb)</label><input id="d-vstack" value="30"></div>
+        </div>
+        <div class="par">
+          <div><label>Pote (já com a aposta)</label><input id="d-pote" value="18"></div>
+          <div><label>Você paga</label><input id="d-call" value="6"></div>
+        </div>
+      </div>
+
+      <button onclick="pedirDecisao()">Decidir</button>
+    </div>
+
+    <div id="f-pre" style="display:none">
       <h2>Push/fold pelo equilíbrio</h2>
       <div class="linha">
         <div><label>BTN</label><input id="btn" value="20"></div>
@@ -173,9 +231,11 @@ function infoRange() {
     n ? `${n} de 169 classes marcadas — clique para ajustar` : "range vazio";
 }
 function aba(qual) {
+  document.getElementById("f-dec").style.display = qual === "dec" ? "" : "none";
   document.getElementById("f-pre").style.display = qual === "pre" ? "" : "none";
   document.getElementById("f-pos").style.display = qual === "pos" ? "" : "none";
   document.getElementById("f-drill").style.display = qual === "drill" ? "" : "none";
+  document.getElementById("ab-dec").className = qual === "dec" ? "on" : "";
   document.getElementById("ab-pre").className = qual === "pre" ? "on" : "";
   document.getElementById("ab-pos").className = qual === "pos" ? "on" : "";
   document.getElementById("ab-drill").className = qual === "drill" ? "on" : "";
@@ -371,7 +431,98 @@ function reiniciarDrill() {
   atualizarDrillStats();
 }
 
-montarGrade(); infoRange(); atualizarDrillStats();
+function atualizarFormDecisao() {
+  const dois = document.getElementById("d-players").value === "2";
+  document.getElementById("d-stacks-3").style.display = dois ? "none" : "";
+  document.getElementById("d-stacks-2").style.display = dois ? "" : "none";
+}
+
+document.getElementById("d-board").addEventListener("input", () => {
+  const tem = document.getElementById("d-board").value.trim().length > 0;
+  document.getElementById("d-postflop").style.display = tem ? "" : "none";
+});
+
+async function pedirDecisao() {
+  try {
+    const hand = document.getElementById("d-hand").value;
+    const dois = document.getElementById("d-players").value === "2";
+    const payTxt = document.getElementById("d-pay").value.trim();
+    const payouts = payTxt ? payTxt.split(",").map(parseFloat) : undefined;
+    const board = document.getElementById("d-board").value.trim();
+
+    let preflopCorpo, preflopRota;
+    if (dois) {
+      preflopCorpo = {sb: parseFloat(document.getElementById("d-sb2").value),
+                      bb: parseFloat(document.getElementById("d-bb2").value),
+                      seat: document.getElementById("d-seat2").value, hand};
+      preflopRota = "/api/preflop_hu";
+    } else {
+      preflopCorpo = {btn: parseFloat(document.getElementById("d-btn").value),
+                      sb: parseFloat(document.getElementById("d-sb").value),
+                      bb: parseFloat(document.getElementById("d-bb").value),
+                      seat: document.getElementById("d-seat").value, hand};
+      preflopRota = "/api/preflop";
+    }
+    if (payouts) preflopCorpo.payouts = payouts;
+
+    if (!board) {
+      const j = await post(preflopRota, preflopCorpo);
+      renderizarDecisaoPreflop(j);
+      return;
+    }
+
+    const semeado = await post("/api/seed", {
+      position: document.getElementById("d-vseat").value,
+      stack: parseFloat(document.getElementById("d-vstack").value)});
+    const corpoPos = {hand, board, range_weights: semeado.weights};
+    const pote = parseFloat(document.getElementById("d-pote").value);
+    const call = parseFloat(document.getElementById("d-call").value);
+    if (pote > 0 && call > 0) { corpoPos.pot_before_call = pote; corpoPos.to_call = call; }
+    const j = await post("/api/postflop", corpoPos);
+    renderizarDecisaoPostflop(j, semeado);
+  } catch (e) { erro(e.message); }
+}
+
+function renderizarDecisaoPreflop(j) {
+  if (!j.cached) { erro(j.message); return; }
+  const dec = j.decisions.map(d =>
+    `<tr><td>${d.situation}</td>
+         <td class="${d.action === "FOLD" ? "fold" : "call"}">${d.action}</td>
+         <td class="n">${(d.frequency * 100).toFixed(0)}%</td></tr>`).join("");
+  document.getElementById("saida").innerHTML = `
+    <h2>Resultado</h2>
+    <span class="fonte">${j.source}</span>
+    <p style="margin:10px 0 0"><b>${j.seat}</b> com <b>${j.hand}</b></p>
+    <table><tr><th>Situação</th><th>Ação</th><th class="n">Freq.</th></tr>${dec}</table>
+    ${j.converged ? "" : '<div class="premissa">O solver não convergiu: isto NÃO é um equilíbrio.</div>'}
+    <div class="premissa">${j.provenance}
+      ${j.sample_error !== undefined ? ` · erro de amostragem ±${j.sample_error.toFixed(4)}` : ""}
+      · exploitability ${j.exploitability.toFixed(5)}
+      ${j.limited_by_sampling ? "— abaixo do erro de amostragem, indistinguível de zero" : ""}</div>`;
+}
+
+function renderizarDecisaoPostflop(j, semeado) {
+  let dec = "";
+  if (j.decision) {
+    const d = j.decision;
+    dec = `<table>
+      <tr><td>Equity necessária</td><td class="n">${pc(d.required)}</td></tr>
+      <tr><td>Você tem</td><td class="n">${pc(j.equity)}</td></tr>
+      <tr><td>EV do call</td><td class="n">${d.edge >= 0 ? "+" : ""}${d.edge.toFixed(2)}bb</td></tr>
+    </table>
+    <p class="${d.action === "FOLD" ? "fold" : "call"}" style="font-size:18px">
+      ▸ ${d.action}${d.marginal ? " (margem fina — errar custa quase nada)" : ""}</p>`;
+  }
+  document.getElementById("saida").innerHTML = `
+    <h2>Resultado</h2>
+    <span class="fonte exata">${j.source}</span>
+    <div class="num">${pc(j.equity)}</div>
+    ${dec}
+    <div class="premissa"><b>Range do vilão (automático):</b> ${semeado.origin},
+      ${semeado.combos} combos (${pc(semeado.percent)}).</div>`;
+}
+
+montarGrade(); infoRange(); atualizarDrillStats(); atualizarFormDecisao();
 </script>
 </body>
 </html>

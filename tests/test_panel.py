@@ -319,3 +319,16 @@ def test_drill_situations_match_between_panel_and_static_html():
         for situacao, attr, acao in decisoes:
             trecho = f'["{situacao}", "{attr}", "{acao}"]'
             assert trecho in html, f"divergência panel <-> index.html: {trecho!r}"
+
+
+def test_decision_tab_exists_and_calls_the_new_hu_route():
+    """A aba nova precisa existir com os campos do formulário único, e o
+    heads-up — única rota de fato nova nesta entrega — precisa estar ligado
+    a ela. (`/api/preflop`, `/api/seed` e `/api/postflop` já apareciam no
+    arquivo antes desta aba, então checá-los aqui não provaria nada novo.)"""
+    html = (Path(__file__).resolve().parent.parent
+            / "gambitt" / "static" / "index.html").read_text()
+    assert 'id="f-dec"' in html
+    assert 'id="d-hand"' in html
+    assert 'function pedirDecisao' in html
+    assert '/api/preflop_hu' in html
