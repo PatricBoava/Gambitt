@@ -142,6 +142,9 @@ def test_preflop_serves_the_cached_solution_with_provenance():
     assert r["source"] == panel.FONTE_EQUILIBRIO
     assert "exato" in r["provenance"]
     assert len(r["decisions"]) == 3            # o BB enfrenta três situações
+    # payouts é ecoado na resposta: sem isto, "vazio" e "ICM 50/30/20" ficam
+    # indistinguíveis no resultado (a premissa some).
+    assert r["payouts"] == [0.5, 0.3, 0.2]
     assert sem_nan(r)
 
 
@@ -212,6 +215,8 @@ def test_preflop_hu_serves_the_cached_solution_sb():
     assert "cache" in r["provenance"]
     assert len(r["decisions"]) == 1
     assert r["decisions"][0]["key"] == "shove"
+    # payouts é ecoado na resposta (default WTA do heads-up, aqui sim correto).
+    assert r["payouts"] == [1.0]
     assert sem_nan(r)
 
 

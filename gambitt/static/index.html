@@ -117,7 +117,7 @@
         </select>
       </div>
 
-      <label>Prêmios (vazio = winner-take-all)</label>
+      <label>Prêmios (vazio = default do motor — veja a premissa no resultado)</label>
       <input id="d-pay" value="">
 
       <label style="margin-top:14px">Board (vazio = decisão preflop)</label>
@@ -495,7 +495,7 @@ function renderizarDecisaoPreflop(j) {
     <p style="margin:10px 0 0"><b>${j.seat}</b> com <b>${j.hand}</b></p>
     <table><tr><th>Situação</th><th>Ação</th><th class="n">Freq.</th></tr>${dec}</table>
     ${j.converged ? "" : '<div class="premissa">O solver não convergiu: isto NÃO é um equilíbrio.</div>'}
-    <div class="premissa">${j.provenance}
+    <div class="premissa">${j.provenance} · Prêmios: ${j.payouts.join("/")}
       ${j.sample_error !== undefined ? ` · erro de amostragem ±${j.sample_error.toFixed(4)}` : ""}
       · exploitability ${j.exploitability.toFixed(5)}
       ${j.limited_by_sampling ? "— abaixo do erro de amostragem, indistinguível de zero" : ""}</div>`;

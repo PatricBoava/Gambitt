@@ -160,6 +160,7 @@ def handle_preflop(body):
         "provenance": hit.note(),
         "hand": cards.hand_class_str(idx),
         "seat": seat_txt.upper(),
+        "payouts": payouts,
         "decisions": decisoes,
         "equilibrium": {attr: nash.range_percent(getattr(sol.strategy, attr))
                         for _, attr, _ in sum(_DECISOES.values(), [])},
@@ -214,6 +215,7 @@ def handle_preflop_hu(body):
         "provenance": hit.note(),
         "hand": cards.hand_class_str(idx),
         "seat": seat_txt.upper(),
+        "payouts": payouts,
         "decisions": decisoes,
         "equilibrium": {"shove": nash.range_percent(sol.shove),
                         "call": nash.range_percent(sol.call)},
